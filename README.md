@@ -6,6 +6,11 @@
 - 횟수를 끝없이 늘리는 대신, 기준을 채우면 **다음 난이도 동작(Variation)**으로 한 칸씩 올라갑니다.
 - 민감 의료정보(건강검진·혈액수치·인바디 등)는 클라우드에 올리지 않고 로컬 아카이브에 분리 보관합니다.
 
+## 배포 및 저장소
+
+- **Production**: https://cadence-coral-eta.vercel.app
+- **GitHub**: https://github.com/donghoon-dev/cadence
+
 ## 문서 안내
 
 작업 재개 시 **[docs/status.md](docs/status.md)**부터 읽습니다. 전체 문서 지도는 **[docs/README.md](docs/README.md)**, AI 작업 규칙은 **[AGENTS.md](AGENTS.md)**에 있습니다.
