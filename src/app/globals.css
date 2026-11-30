@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f6f5f1;
+  --surface: #ffffff;
+  --surface-muted: #eeece6;
+  --foreground: #181816;
+  --muted: #68665f;
+  --border: #e2dfd7;
+  --accent: #1d3b2f;
+  --accent-foreground: #f6f5f1;
+  --warning-bg: #f6efe2;
+  --warning-fg: #6b4c1b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #121312;
+    --surface: #1b1d1b;
+    --surface-muted: #242724;
+    --foreground: #efeee8;
+    --muted: #9c9a92;
+    --border: #2c2f2c;
+    --accent: #b8d8c8;
+    --accent-foreground: #121312;
+    --warning-bg: #2b2418;
+    --warning-fg: #e5c68b;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-fg: var(--warning-fg);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family:
+    "Pretendard Variable",
+    Pretendard,
+    -apple-system,
+    BlinkMacSystemFont,
+    system-ui,
+    sans-serif;
+  overscroll-behavior-y: none;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

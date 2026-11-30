@@ -1,8 +1,8 @@
 # Current Status & Next Steps
 
 - **Last Updated**: 2026-11-30
-- **Current Version**: **Pre-0.1.0 (Phase 0 — Specification & Repo Setup Complete)**
-- **Current Phase**: **Phase 0 Complete** — Domain rules, 3-tab mobile UX spec, progression engine spec, and initial ADRs (`0001`–`0003`) are locked. **Next: Phase 1 Step 1 (Next.js 16 PWA shell + pure domain engine & unit tests).**
+- **Current Version**: **Pre-0.1.0 (Phase 1 Step 1 Complete)**
+- **Current Phase**: **Phase 1 — MVP in Progress** — Pure domain progression/schedule/PR engine and Vitest suite complete. **Next: Phase 1 Step 2 (Mobile PWA shell + interactive `/today` prototype), followed by Step 3 Supabase/Google Cloud/Vercel setup.**
 
 ---
 
@@ -14,6 +14,9 @@
 - [x] Progression mechanics locked: minimal exercise list, variation difficulty ladders, 2-RIR final sets, upper-body maintenance mode, 8-week running cadence ([program-spec.md](product/program-spec.md), [ADR 0002](adr/0002-difficulty-first-progression-engine.md)).
 - [x] Tech stack aligned with workspace conventions (`staple`): Next.js 16 + React 19 + Tailwind v4 + Supabase Google OAuth & owner-only RLS + Vercel `icn1` ([ADR 0003](adr/0003-nextjs-pwa-supabase-vercel-stack.md)).
 - [x] Cross-agent documentation suite (`AGENTS.md`, `CLAUDE.md`, `docs/`) initialized.
+
+### Phase 1 — MVP Implementation (2026-11-30)
+- [x] **Step 1 — Pure Domain Engine (`src/domain/`) + Vitest Suite**: Next.js 16.4 / React 19 / Tailwind CSS v4 / Zod / Vitest toolchain (`vercel.json` pinned to `icn1`), full 5-exercise variation ladders, 8-week alternating interval/tempo running cycle, timezone-safe weekday schedule resolver (`rest_override` + Heavy-Legs Tuesday→Wednesday shift + 4–6 week max-test reminder), 2-RIR promotion / form-issue & 2-session-fail demotion / upper-body maintenance rules, PR detection (`5km`, `10km`, `pullup`, `pushup`), creator baseline seeds, and 18 passing deterministic unit tests.
 
 ---
 
@@ -29,8 +32,7 @@
 
 ## 3. Prioritized Next Steps (Phase 1 — MVP)
 
-1. **Step 1 — Pure Domain Engine (`src/domain/`) + Vitest Suite**
-   - Codify the exercise catalog, variation ladders (`split_squat`, `leg_raise`, `side_plank`, `pullup`, `pushup`), daily schedule resolver (Mon/Thu strength, Tue alternating interval/tempo, Sat long run, Wed/Fri/Sun rest + `rest_override`), 2-RIR promotion/demotion rules, and PR detection from [program-spec.md](product/program-spec.md) with 100% deterministic unit tests.
+1. ~~**Step 1 — Pure Domain Engine (`src/domain/`) + Vitest Suite**~~ *(Completed)*
 2. **Step 2 — Next.js 16 Mobile PWA Shell & Interactive `Today` Prototype**
    - Scaffold Next.js 16.4 (App Router, TypeScript, Tailwind CSS v4, Vitest, `vercel.json` `icn1`), PWA `manifest.ts` + generated icons, safe-area 3-tab bottom nav (`오늘` / `단계` / `기록`), calm emoji-free Korean UI, one-tap set pills, auto rest timer (90–120s), side-plank countdown timer, Screen Wake Lock hook, and `오늘 쉬어가기` toggle.
 3. **Step 3 — Supabase Schema, Google Auth & Creator Baseline Seed**
