@@ -1,7 +1,7 @@
 # Current Status & Next Steps
 
 - **Last Updated**: 2026-11-30
-- **Current Version**: **`v0.1.0` (Phase 1 — MVP Deployed in Production)**
+- **Current Version**: **`v0.1.1` (Phase 1 — MVP Deployed & Verified in Production)**
 - **Production URL**: **https://cadence-coral-eta.vercel.app** (`main` push → Vercel `icn1` Seoul auto-deploy)
 - **Repository**: **https://github.com/donghoon-dev/cadence**
 - **Current Phase**: **Phase 1 Complete** — Pure domain engine, 3-tab mobile PWA (`/today`, `/program`, `/history`), isolated `cadence` Postgres schema on the shared Seoul Supabase hub ([ADR 0004](adr/0004-shared-supabase-schema-isolation.md)), Google OAuth (`In production`), creator baseline auto-seed, CSV/Markdown export, and Vercel deployment are all live.
@@ -22,6 +22,7 @@
 - [x] **Step 2 — Next.js 16 Mobile PWA Shell & Interactive `Today` View**: PWA `manifest.ts` + pure Node PNG/SVG icon generator, safe-area 3-tab bottom nav (`오늘` / `단계` / `기록`), Screen Wake Lock hook, tactile set pills, floating 90–120s rest timer, embedded side-plank hold timer, 2-RIR final-set `±` stepper, leg-raise form check, running completion sheet with auto pace & PR banner, Heavy-Legs shift, and `오늘 쉬어가기` toggle.
 - [x] **Step 3 — Shared Supabase `cadence` Schema, Google OAuth & Vercel `icn1` Launch**: Isolated all tables, grants, RLS policies, and `cadence.delete_my_cadence_data()` inside dedicated schema `cadence` on the Seoul Supabase hub without touching `public.*` ([ADR 0004](adr/0004-shared-supabase-schema-isolation.md)), exposed `cadence` in Data API, added `http://localhost:3000/**` and `https://cadence-coral-eta.vercel.app/**` to Supabase Auth Redirect URLs, configured `.env.local` and Vercel env vars, and deployed `https://cadence-coral-eta.vercel.app`.
 - [x] **Step 4 — `Program` Ladder View, `History` Streak/PR View & CSV/Markdown Export**: Built `/program` (upper-body goal gauge + maintenance toggle, 4–6 week max-test drawer, 5 variation ladders, 8-week running cycle board) and `/history` (monthly adherence dot calendar, PR board, `+10%` weekly distance guide, upper-body rep trend, CSV/Markdown export, and two-step Cadence data deletion).
+- [x] **`v0.1.1` — Post-Login Redirect Allowlist & Korean 404 Page**: Restricted `safeNext` and `src/lib/supabase/proxy.ts` `?next=` preservation to known Cadence routes (`/today`, `/program`, `/history`, `/privacy` — preventing 404 redirects when entering from a stale sibling-app path like `/closet`) and added a calm Korean `src/app/not-found.tsx` screen.
 
 ---
 

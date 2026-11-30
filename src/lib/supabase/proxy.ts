@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isKnownAppPath } from "@/lib/safe-next";
 import { hasSupabaseEnv, supabaseEnv } from "./env";
 
 const PUBLIC_PATHS = ["/sign-in", "/auth", "/privacy"];
@@ -42,7 +43,7 @@ export async function updateSession(request: NextRequest) {
     const target = request.nextUrl.clone();
     target.pathname = "/sign-in";
     target.search = "";
-    if (pathname !== "/" && pathname !== "/today") {
+    if (pathname !== "/today" && isKnownAppPath(pathname)) {
       target.searchParams.set("next", pathname + search);
     }
     return redirectWithCookies(target, response);
