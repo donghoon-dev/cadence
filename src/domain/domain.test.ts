@@ -17,6 +17,8 @@ import {
   evaluateWeeklyVolumeGuardrail,
   formatDuration,
   formatPace,
+  formatWorkoutsCsv,
+  formatWorkoutsMarkdown,
   getDayOfWeekIndex,
   parseDurationInput,
    programStateSchema,
@@ -523,5 +525,21 @@ describe("Cadence Domain Engine — PR Detection & Baseline Seeds", () => {
     expect(pullupPr).toHaveLength(1);
     expect(pullupPr[0].newValue).toBe(16);
     expect(pullupPr[0].formattedDelta).toBe("+2회");
+
+    const csv = formatWorkoutsCsv([], baselineRuns);
+    expect(csv).toContain("running_log,2026-05-10,race_effort");
+    expect(csv).toContain("running_log,2026-10-30,tempo");
+
+    const md = formatWorkoutsMarkdown({
+      exportedOn: "2026-11-30",
+      programState: seedState,
+      personalRecords: baselinePrs,
+      sessions: [],
+      sets: [],
+      runningLogs: baselineRuns,
+    });
+    expect(md).toContain("# Cadence 운동 · 러닝 요약 리포트");
+    expect(md).toContain("49:32");
+    expect(md).toContain("23:26");
   });
 });
