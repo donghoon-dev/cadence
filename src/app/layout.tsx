@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { BottomNav } from "@/components/bottom-nav";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -33,7 +34,8 @@ export default function RootLayout({
   return (
     <html lang="ko">
       <body className="min-h-dvh bg-background text-foreground antialiased">
-        {children}
+        <main>{children}</main>
+        <BottomNav />
       </body>
     </html>
   );

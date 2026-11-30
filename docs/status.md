@@ -1,8 +1,8 @@
 # Current Status & Next Steps
 
 - **Last Updated**: 2026-11-30
-- **Current Version**: **Pre-0.1.0 (Phase 1 Step 1 Complete)**
-- **Current Phase**: **Phase 1 — MVP in Progress** — Pure domain progression/schedule/PR engine and Vitest suite complete. **Next: Phase 1 Step 2 (Mobile PWA shell + interactive `/today` prototype), followed by Step 3 Supabase/Google Cloud/Vercel setup.**
+- **Current Version**: **Pre-0.1.0 (Phase 1 Step 2 Complete)**
+- **Current Phase**: **Phase 1 — MVP in Progress** — Domain engine (Step 1) and Mobile PWA shell + interactive `/today` prototype (Step 2) complete. **Next: Phase 1 Step 3 (Supabase schema, Google Auth & Vercel setup) and Step 4 (`Program` & `History` views).**
 
 ---
 
@@ -17,6 +17,7 @@
 
 ### Phase 1 — MVP Implementation (2026-11-30)
 - [x] **Step 1 — Pure Domain Engine (`src/domain/`) + Vitest Suite**: Next.js 16.4 / React 19 / Tailwind CSS v4 / Zod / Vitest toolchain (`vercel.json` pinned to `icn1`), full 5-exercise variation ladders, 8-week alternating interval/tempo running cycle, timezone-safe weekday schedule resolver (`rest_override` + Heavy-Legs Tuesday→Wednesday shift + 4–6 week max-test reminder), 2-RIR promotion / form-issue & 2-session-fail demotion / upper-body maintenance rules, PR detection (`5km`, `10km`, `pullup`, `pushup`), creator baseline seeds, and 18 passing deterministic unit tests.
+- [x] **Step 2 — Next.js 16 Mobile PWA Shell & Interactive `Today` Prototype**: PWA `manifest.ts` + zero-dependency generated PNG/SVG icons (`scripts/generate-icons.mjs`), safe-area 3-tab bottom nav (`오늘` / `단계` / `기록`), Screen Wake Lock hook (`src/hooks/use-wake-lock.ts`), reactive local store (`src/lib/workout-store.ts`), and interactive `/today` UI with Mon–Sun week strip, one-tap set pills, auto 90–120s rest timer, embedded side-plank hold countdown timer, 2-RIR final-set `±` stepper, leg-raise form check, running log sheet with live pace & PR detection, Heavy-Legs shift, and `오늘 쉬어가기` toggle.
 
 ---
 
@@ -33,8 +34,7 @@
 ## 3. Prioritized Next Steps (Phase 1 — MVP)
 
 1. ~~**Step 1 — Pure Domain Engine (`src/domain/`) + Vitest Suite**~~ *(Completed)*
-2. **Step 2 — Next.js 16 Mobile PWA Shell & Interactive `Today` Prototype**
-   - Scaffold Next.js 16.4 (App Router, TypeScript, Tailwind CSS v4, Vitest, `vercel.json` `icn1`), PWA `manifest.ts` + generated icons, safe-area 3-tab bottom nav (`오늘` / `단계` / `기록`), calm emoji-free Korean UI, one-tap set pills, auto rest timer (90–120s), side-plank countdown timer, Screen Wake Lock hook, and `오늘 쉬어가기` toggle.
+2. ~~**Step 2 — Next.js 16 Mobile PWA Shell & Interactive `Today` Prototype**~~ *(Completed)*
 3. **Step 3 — Supabase Schema, Google Auth & Creator Baseline Seed**
    - Write SQL migration (`program_states`, `workout_sessions`, `workout_sets`, `running_logs`, `personal_records`, owner-only RLS, revoked default `anon` privileges, `delete_my_account()` RPC).
    - Wire `@supabase/ssr` (`src/lib/supabase/`, `src/proxy.ts`, `/sign-in`, `/auth/callback`).

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#1D3B2F"/>
+  <!-- Minimalist rhythm / cadence bars inside 80% maskable safe zone -->
+  <rect x="136" y="244" width="44" height="124" rx="22" fill="#F6F5F1" fill-opacity="0.72"/>
+  <rect x="206" y="196" width="44" height="172" rx="22" fill="#F6F5F1" fill-opacity="0.86"/>
+  <rect x="276" y="148" width="44" height="220" rx="22" fill="#F6F5F1"/>
+  <circle cx="364" cy="170" r="24" fill="#B8D8C8"/>
+  <rect x="342" y="216" width="44" height="152" rx="22" fill="#B8D8C8"/>
+</svg>
