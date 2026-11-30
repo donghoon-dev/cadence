@@ -28,8 +28,24 @@ import {
   togglePointRunType,
   transitionUpperBodyToMaintenance,
 } from "@/domain";
+import {
+  deleteSessionCloudAction,
+  deleteStrengthSetCloudAction,
+  insertPersonalRecordsCloudAction,
+  insertRunningLogCloudAction,
+  saveProgramStateCloudAction,
+  updateExerciseSetsMetaCloudAction,
+  upsertSessionCloudAction,
+  upsertStrengthSetCloudAction,
+} from "@/server/workout-actions";
 
 const STORAGE_KEY = "cadence:store:v1";
+
+export interface CloudAccountStatus {
+  configured: boolean;
+  signedIn: boolean;
+  email: string | null;
+}
 
 export interface CadenceStoreSnapshot {
   programState: ProgramState;
@@ -38,7 +54,14 @@ export interface CadenceStoreSnapshot {
   runningLogs: RunningLog[];
   personalRecords: PersonalRecord[];
   shiftedTuesdays: string[];
+  account: CloudAccountStatus;
 }
+
+const DEFAULT_ACCOUNT: CloudAccountStatus = {
+  configured: false,
+  signedIn: false,
+  email: null,
+};
 
 const DEFAULT_SNAPSHOT: CadenceStoreSnapshot = {
   programState: createInitialProgramState(),
@@ -47,6 +70,7 @@ const DEFAULT_SNAPSHOT: CadenceStoreSnapshot = {
   runningLogs: createBaselineRunningLogs(),
   personalRecords: createBaselinePersonalRecords(),
   shiftedTuesdays: [],
+  account: DEFAULT_ACCOUNT,
 };
 
 let memorySnapshot: CadenceStoreSnapshot | null = null;
@@ -74,6 +98,7 @@ function readSnapshot(): CadenceStoreSnapshot {
       personalRecords:
         parsed.personalRecords ?? createBaselinePersonalRecords(),
       shiftedTuesdays: parsed.shiftedTuesdays ?? [],
+      account: parsed.account ?? DEFAULT_ACCOUNT,
     };
     return memorySnapshot;
   } catch {
@@ -86,7 +111,9 @@ function writeSnapshot(next: CadenceStoreSnapshot): void {
   memorySnapshot = next;
   if (typeof window !== "undefined") {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      const { account: _omitAccount, ...persistable } = next;
+      void _omitAccount;
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persistable));
     } catch {
       // Ignore quota errors in private browsing.
     }
@@ -109,10 +136,17 @@ export function useCadenceStore(): CadenceStoreSnapshot {
   );
 }
 
-/**
- * Hydrates the client store from server-fetched Supabase records when signed in.
- */
-export function hydrateCadenceStore(remote: Partial<CadenceStoreSnapshot>): void {
+export function setCloudAccountStatus(account: CloudAccountStatus): void {
+  const current = readSnapshot();
+  memorySnapshot = { ...current, account };
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+export function hydrateCadenceStore(
+  remote: Omit<Partial<CadenceStoreSnapshot>, "account">,
+): void {
   const current = readSnapshot();
   writeSnapshot({
     ...current,
@@ -149,21 +183,34 @@ export function toggleRestOverrideForDate(dateIso: string): boolean {
       ...curr,
       sessions: curr.sessions.filter((s) => s.id !== existing.id),
     });
+    if (curr.account.signedIn) {
+      void deleteSessionCloudAction(dateIso, "rest_override");
+    }
     return false;
   }
 
+  const completedAt = new Date().toISOString();
   const nextSession: WorkoutSession = {
     id: makeId("session"),
     date: dateIso,
     sessionType: "rest_override",
     status: "rest_override",
     notes: null,
-    completedAt: new Date().toISOString(),
+    completedAt,
   };
   writeSnapshot({
     ...curr,
     sessions: [...curr.sessions, nextSession],
   });
+  if (curr.account.signedIn) {
+    void upsertSessionCloudAction({
+      date: dateIso,
+      sessionType: "rest_override",
+      status: "rest_override",
+      notes: null,
+      completedAt,
+    });
+  }
   return true;
 }
 
@@ -183,6 +230,9 @@ export function toggleHeavyLegsShift(tuesdayIso: string): boolean {
           ),
       ),
     });
+    if (curr.account.signedIn) {
+      void deleteSessionCloudAction(tuesdayIso, "point_run");
+    }
     return false;
   }
 
@@ -205,6 +255,15 @@ export function toggleHeavyLegsShift(tuesdayIso: string): boolean {
       skippedSession,
     ],
   });
+  if (curr.account.signedIn) {
+    void upsertSessionCloudAction({
+      date: tuesdayIso,
+      sessionType: "point_run",
+      status: "skipped",
+      notes: skippedSession.notes,
+      completedAt: null,
+    });
+  }
   return true;
 }
 
@@ -280,6 +339,21 @@ export function upsertStrengthSetLog(params: UpsertSetParams): WorkoutSet {
     sets: nextSets,
   });
 
+  if (curr.account.signedIn) {
+    void upsertStrengthSetCloudAction({
+      date: nextSet.date,
+      exercise: nextSet.exercise,
+      variation: nextSet.variation,
+      setNo: nextSet.setNo,
+      reps: nextSet.reps,
+      holdSec: nextSet.holdSec,
+      addedKg: nextSet.addedKg,
+      rpe: nextSet.rpe,
+      formIssue: nextSet.formIssue,
+      notes: nextSet.notes,
+    });
+  }
+
   return nextSet;
 }
 
@@ -296,6 +370,9 @@ export function removeStrengthSetLog(
         !(s.date === date && s.exercise === exercise && s.setNo === setNo),
     ),
   });
+  if (curr.account.signedIn) {
+    void deleteStrengthSetCloudAction(date, exercise, setNo);
+  }
 }
 
 export function updateExerciseMetaForDate(
@@ -315,6 +392,9 @@ export function updateExerciseMetaForDate(
       };
     }),
   });
+  if (curr.account.signedIn) {
+    void updateExerciseSetsMetaCloudAction(date, exercise, patch);
+  }
 }
 
 export function setExerciseStage(
@@ -322,16 +402,20 @@ export function setExerciseStage(
   nextStage: ExerciseStageState,
 ): void {
   const curr = readSnapshot();
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    exerciseStages: {
+      ...curr.programState.exerciseStages,
+      [exercise]: nextStage,
+    },
+  };
   writeSnapshot({
     ...curr,
-    programState: {
-      ...curr.programState,
-      exerciseStages: {
-        ...curr.programState.exerciseStages,
-        [exercise]: nextStage,
-      },
-    },
+    programState: nextProgramState,
   });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
 }
 
 export interface CompleteStrengthResult {
@@ -358,6 +442,7 @@ export function completeStrengthSessionForDate(
 
   const mergedRecords = [...curr.personalRecords, ...appendedRecords];
   const upperBodyGoals = evaluateUpperBodyGoals(mergedRecords);
+  const completedAt = new Date().toISOString();
 
   const existingSession = curr.sessions.find(
     (s) => s.date === date && s.sessionType === "strength",
@@ -367,7 +452,7 @@ export function completeStrengthSessionForDate(
         ...existingSession,
         status: "completed",
         notes: notes?.trim() ? notes.trim() : existingSession.notes,
-        completedAt: new Date().toISOString(),
+        completedAt,
       }
     : {
         id: makeId("session"),
@@ -375,7 +460,7 @@ export function completeStrengthSessionForDate(
         sessionType: "strength",
         status: "completed",
         notes: notes?.trim() ? notes.trim() : null,
-        completedAt: new Date().toISOString(),
+        completedAt,
       };
 
   const nextSessions = existingSession
@@ -384,18 +469,34 @@ export function completeStrengthSessionForDate(
       )
     : [...curr.sessions, completedSession];
 
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    exerciseStages: {
+      ...curr.programState.exerciseStages,
+      ...stageUpdates,
+    },
+  };
+
   writeSnapshot({
     ...curr,
-    programState: {
-      ...curr.programState,
-      exerciseStages: {
-        ...curr.programState.exerciseStages,
-        ...stageUpdates,
-      },
-    },
+    programState: nextProgramState,
     sessions: nextSessions,
     personalRecords: mergedRecords,
   });
+
+  if (curr.account.signedIn) {
+    void upsertSessionCloudAction({
+      date,
+      sessionType: "strength",
+      status: "completed",
+      notes: completedSession.notes,
+      completedAt,
+    });
+    void saveProgramStateCloudAction(nextProgramState);
+    if (appendedRecords.length > 0) {
+      void insertPersonalRecordsCloudAction(appendedRecords);
+    }
+  }
 
   return { newPrs, upperBodyGoals };
 }
@@ -483,7 +584,6 @@ export function recordRunningLogEntry(input: RecordRunInput): RecordRunResult {
     prevWeekKm > 0 ? prevWeekKm : null,
   );
 
-  // Flip nextPointType automatically when a point run is completed, or advance full week on Long Run.
   let nextProgramState = curr.programState;
   if (input.sessionType === "long_run") {
     nextProgramState = advanceRunningWeek(curr.programState);
@@ -507,15 +607,41 @@ export function recordRunningLogEntry(input: RecordRunInput): RecordRunResult {
     personalRecords: [...curr.personalRecords, ...appendedRecords],
   });
 
+  if (curr.account.signedIn) {
+    void insertRunningLogCloudAction(input.sessionType, {
+      date: log.date,
+      runType: log.runType,
+      distanceKm: log.distanceKm,
+      durationSec: log.durationSec,
+      paceSecKm: log.paceSecKm,
+      avgHr: log.avgHr,
+      maxHr: log.maxHr,
+      cadenceSpm: log.cadenceSpm,
+      hrDrop1Min: log.hrDrop1Min,
+      split5kSec: log.split5kSec,
+      rpe: log.rpe,
+      isPr: log.isPr,
+      notes: log.notes,
+    });
+    void saveProgramStateCloudAction(nextProgramState);
+    if (appendedRecords.length > 0) {
+      void insertPersonalRecordsCloudAction(appendedRecords);
+    }
+  }
+
   return { log, newPrs, volumeGuardrail };
 }
 
 export function enableUpperBodyMaintenanceMode(): void {
   const curr = readSnapshot();
+  const nextProgramState = transitionUpperBodyToMaintenance(curr.programState);
   writeSnapshot({
     ...curr,
-    programState: transitionUpperBodyToMaintenance(curr.programState),
+    programState: nextProgramState,
   });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
 }
 
 export function recordMaxRepTestResult(
@@ -552,24 +678,41 @@ export function recordMaxRepTestResult(
     contextNote: "1세트 최대 횟수 측정",
   }));
 
+  const completedAt = new Date().toISOString();
   const session: WorkoutSession = {
     id: makeId("session"),
     date: dateIso,
     sessionType: "max_test",
     status: "completed",
     notes: `턱걸이 ${pullupMax}회 · 팔굽혀펴기 ${pushupMax}회`,
-    completedAt: new Date().toISOString(),
+    completedAt,
+  };
+
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    lastMaxTestDate: dateIso,
   };
 
   writeSnapshot({
     ...curr,
-    programState: {
-      ...curr.programState,
-      lastMaxTestDate: dateIso,
-    },
+    programState: nextProgramState,
     sessions: [...curr.sessions, session],
     personalRecords: [...curr.personalRecords, ...appendedRecords],
   });
+
+  if (curr.account.signedIn) {
+    void upsertSessionCloudAction({
+      date: dateIso,
+      sessionType: "max_test",
+      status: "completed",
+      notes: session.notes,
+      completedAt,
+    });
+    void saveProgramStateCloudAction(nextProgramState);
+    if (appendedRecords.length > 0) {
+      void insertPersonalRecordsCloudAction(appendedRecords);
+    }
+  }
 
   return newPrs;
 }
@@ -581,11 +724,15 @@ export function updateCyclePreferences(patch: {
   upperBodyMode?: ProgramState["upperBodyMode"];
 }): void {
   const curr = readSnapshot();
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    ...patch,
+  };
   writeSnapshot({
     ...curr,
-    programState: {
-      ...curr.programState,
-      ...patch,
-    },
+    programState: nextProgramState,
   });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
 }

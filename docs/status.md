@@ -1,8 +1,8 @@
 # Current Status & Next Steps
 
 - **Last Updated**: 2026-11-30
-- **Current Version**: **Pre-0.1.0 (Phase 1 Step 2 Complete)**
-- **Current Phase**: **Phase 1 — MVP in Progress** — Domain engine (Step 1) and Mobile PWA shell + interactive `/today` prototype (Step 2) complete. **Next: Phase 1 Step 3 (Supabase schema, Google Auth & Vercel setup) and Step 4 (`Program` & `History` views).**
+- **Current Version**: **Pre-0.1.0 (Phase 1 Step 3 Code Complete — Cloud Provisioning Next)**
+- **Current Phase**: **Phase 1 — MVP in Progress** — Steps 1–3 code (domain engine, PWA `/today`, Supabase SQL migration, Google OAuth SSR proxy, first-login baseline seed, and cloud sync actions) complete. **Next: Phase 1 Step 4 (`Program` & `History` views + CSV/Markdown export) and browser setup of Supabase (Seoul), Google Cloud OAuth, and Vercel (`icn1`).**
 
 ---
 
@@ -18,6 +18,7 @@
 ### Phase 1 — MVP Implementation (2026-11-30)
 - [x] **Step 1 — Pure Domain Engine (`src/domain/`) + Vitest Suite**: Next.js 16.4 / React 19 / Tailwind CSS v4 / Zod / Vitest toolchain (`vercel.json` pinned to `icn1`), full 5-exercise variation ladders, 8-week alternating interval/tempo running cycle, timezone-safe weekday schedule resolver (`rest_override` + Heavy-Legs Tuesday→Wednesday shift + 4–6 week max-test reminder), 2-RIR promotion / form-issue & 2-session-fail demotion / upper-body maintenance rules, PR detection (`5km`, `10km`, `pullup`, `pushup`), creator baseline seeds, and 18 passing deterministic unit tests.
 - [x] **Step 2 — Next.js 16 Mobile PWA Shell & Interactive `Today` Prototype**: PWA `manifest.ts` + zero-dependency generated PNG/SVG icons (`scripts/generate-icons.mjs`), safe-area 3-tab bottom nav (`오늘` / `단계` / `기록`), Screen Wake Lock hook (`src/hooks/use-wake-lock.ts`), reactive local store (`src/lib/workout-store.ts`), and interactive `/today` UI with Mon–Sun week strip, one-tap set pills, auto 90–120s rest timer, embedded side-plank hold countdown timer, 2-RIR final-set `±` stepper, leg-raise form check, running log sheet with live pace & PR detection, Heavy-Legs shift, and `오늘 쉬어가기` toggle.
+- [x] **Step 3 (Code) — Supabase Schema, Google Auth & Creator Baseline Seed**: Added hardened SQL migration (`supabase/migrations/20261130000000_initial_cadence_schema.sql` with owner-only RLS, `FORCE ROW LEVEL SECURITY`, revoked `anon`/`TRUNCATE` privileges, and `delete_my_account()` RPC), `@supabase/ssr` client/server/proxy (`src/lib/supabase/`, `src/proxy.ts`), `/sign-in`, `/auth/callback`, `/privacy`, and idempotent first-login baseline seed + background cloud sync (`src/server/workout-actions.ts`, `src/components/cloud-sync-bridge.tsx`).
 
 ---
 

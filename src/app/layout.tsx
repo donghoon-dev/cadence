@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { BottomNav } from "@/components/bottom-nav";
+import { CloudSyncBridge } from "@/components/cloud-sync-bridge";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -34,6 +35,7 @@ export default function RootLayout({
   return (
     <html lang="ko">
       <body className="min-h-dvh bg-background text-foreground antialiased">
+        <CloudSyncBridge />
         <main>{children}</main>
         <BottomNav />
       </body>
