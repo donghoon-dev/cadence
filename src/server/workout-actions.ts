@@ -445,7 +445,7 @@ export async function deleteMyAccountCloudAction(): Promise<{ ok: boolean; error
     return { ok: false, error: "클라우드 연결이 설정되지 않았어요." };
   }
   const supabase = await createClient();
-  const { error } = await supabase.rpc("delete_my_account");
+  const { error } = await supabase.rpc("delete_my_cadence_data");
   if (error) {
     return { ok: false, error: error.message };
   }

@@ -9,3 +9,4 @@ All significant product, domain, security, and technical decisions are recorded 
 | [0001](0001-pure-workout-scope-and-privacy-split.md) | Pure Workout Scope and Local Medical Privacy Split | Product & Security | Accepted | 2026-11-30 |
 | [0002](0002-difficulty-first-progression-engine.md) | Difficulty-First Progression Engine Over Volume Inflation | Product | Accepted | 2026-11-30 |
 | [0003](0003-nextjs-pwa-supabase-vercel-stack.md) | Mobile-First Next.js 16 PWA, Supabase Google Auth & Vercel Seoul Stack | Engineering | Accepted | 2026-11-30 |
+| [0004](0004-shared-supabase-schema-isolation.md) | Shared Supabase Hub with Dedicated `cadence` Postgres Schema | Architecture & Infrastructure | Accepted | 2026-11-30 |

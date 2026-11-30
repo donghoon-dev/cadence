@@ -1,8 +1,14 @@
--- Cadence Phase 1 initial schema, owner-only RLS, privilege hardening, and account deletion RPC.
+-- Cadence Phase 1 schema isolated inside dedicated `cadence` Postgres schema (ADR 0004).
+-- Zero DDL or privilege mutations on `public.*` so sibling apps sharing this Supabase hub remain untouched.
 -- Strictly pure workout & running records only (zero medical PII per ADR 0001).
--- Designed for publishable-key-only access via @supabase/ssr (ADR 0003).
+-- After running this migration, ensure `cadence` is added under Project Settings -> Data API -> Exposed schemas.
 
-create table if not exists public.program_states (
+create schema if not exists cadence;
+
+revoke all on schema cadence from public, anon;
+grant usage on schema cadence to authenticated;
+
+create table if not exists cadence.program_states (
   user_id uuid primary key references auth.users(id) on delete cascade,
   run_cycle_week smallint not null default 1 check (run_cycle_week between 1 and 8),
   next_point_type text not null default 'interval' check (next_point_type in ('interval', 'tempo')),
@@ -13,7 +19,7 @@ create table if not exists public.program_states (
   updated_at timestamptz not null default now()
 );
 
-create table if not exists public.workout_sessions (
+create table if not exists cadence.workout_sessions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   date date not null,
@@ -30,12 +36,12 @@ create table if not exists public.workout_sessions (
 );
 
 create index if not exists workout_sessions_user_date_idx
-  on public.workout_sessions (user_id, date desc);
+  on cadence.workout_sessions (user_id, date desc);
 
-create table if not exists public.workout_sets (
+create table if not exists cadence.workout_sets (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  session_id uuid not null references public.workout_sessions(id) on delete cascade,
+  session_id uuid not null references cadence.workout_sessions(id) on delete cascade,
   date date not null,
   exercise text not null check (
     exercise in ('pullup', 'pushup', 'split_squat', 'leg_raise', 'side_plank')
@@ -53,12 +59,12 @@ create table if not exists public.workout_sets (
 );
 
 create index if not exists workout_sets_user_date_idx
-  on public.workout_sets (user_id, date desc);
+  on cadence.workout_sets (user_id, date desc);
 
-create table if not exists public.running_logs (
+create table if not exists cadence.running_logs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  session_id uuid references public.workout_sessions(id) on delete set null,
+  session_id uuid references cadence.workout_sessions(id) on delete set null,
   date date not null,
   run_type text not null check (
     run_type in ('easy', 'long', 'interval', 'tempo', 'race_effort')
@@ -78,9 +84,9 @@ create table if not exists public.running_logs (
 );
 
 create index if not exists running_logs_user_date_idx
-  on public.running_logs (user_id, date desc);
+  on cadence.running_logs (user_id, date desc);
 
-create table if not exists public.personal_records (
+create table if not exists cadence.personal_records (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   metric text not null check (
@@ -93,79 +99,80 @@ create table if not exists public.personal_records (
 );
 
 create index if not exists personal_records_user_metric_idx
-  on public.personal_records (user_id, metric, achieved_on desc);
+  on cadence.personal_records (user_id, metric, achieved_on desc);
 
--- Enable & force RLS on every table
-alter table public.program_states enable row level security;
-alter table public.program_states force row level security;
+-- Enable & force RLS on every Cadence table
+alter table cadence.program_states enable row level security;
+alter table cadence.program_states force row level security;
 
-alter table public.workout_sessions enable row level security;
-alter table public.workout_sessions force row level security;
+alter table cadence.workout_sessions enable row level security;
+alter table cadence.workout_sessions force row level security;
 
-alter table public.workout_sets enable row level security;
-alter table public.workout_sets force row level security;
+alter table cadence.workout_sets enable row level security;
+alter table cadence.workout_sets force row level security;
 
-alter table public.running_logs enable row level security;
-alter table public.running_logs force row level security;
+alter table cadence.running_logs enable row level security;
+alter table cadence.running_logs force row level security;
 
-alter table public.personal_records enable row level security;
-alter table public.personal_records force row level security;
+alter table cadence.personal_records enable row level security;
+alter table cadence.personal_records force row level security;
 
--- Revoke broad default privileges (including TRUNCATE and anon access), grant CRUD only to authenticated
-revoke all on all tables in schema public from public, anon, authenticated;
-alter default privileges in schema public revoke all on tables from public, anon, authenticated;
+-- Revoke broad default privileges strictly within schema `cadence` and grant CRUD only to authenticated
+revoke all on all tables in schema cadence from public, anon, authenticated;
+alter default privileges in schema cadence revoke all on tables from public, anon, authenticated;
 
 grant select, insert, update, delete on table
-  public.program_states,
-  public.workout_sessions,
-  public.workout_sets,
-  public.running_logs,
-  public.personal_records
+  cadence.program_states,
+  cadence.workout_sessions,
+  cadence.workout_sets,
+  cadence.running_logs,
+  cadence.personal_records
 to authenticated;
 
 -- Owner-only RLS policies
-drop policy if exists "program_states_owner_all" on public.program_states;
+drop policy if exists "program_states_owner_all" on cadence.program_states;
 create policy "program_states_owner_all"
-  on public.program_states
+  on cadence.program_states
   for all
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "workout_sessions_owner_all" on public.workout_sessions;
+drop policy if exists "workout_sessions_owner_all" on cadence.workout_sessions;
 create policy "workout_sessions_owner_all"
-  on public.workout_sessions
+  on cadence.workout_sessions
   for all
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "workout_sets_owner_all" on public.workout_sets;
+drop policy if exists "workout_sets_owner_all" on cadence.workout_sets;
 create policy "workout_sets_owner_all"
-  on public.workout_sets
+  on cadence.workout_sets
   for all
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "running_logs_owner_all" on public.running_logs;
+drop policy if exists "running_logs_owner_all" on cadence.running_logs;
 create policy "running_logs_owner_all"
-  on public.running_logs
+  on cadence.running_logs
   for all
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "personal_records_owner_all" on public.personal_records;
+drop policy if exists "personal_records_owner_all" on cadence.personal_records;
 create policy "personal_records_owner_all"
-  on public.personal_records
+  on cadence.personal_records
   for all
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
--- In-app self-service account & data deletion without service_role / sb_secret_ key
-create or replace function public.delete_my_account()
+-- Scoped self-service deletion: removes ONLY Cadence schema rows for auth.uid()
+-- so sibling apps sharing auth.users on the hub are never affected (ADR 0004).
+create or replace function cadence.delete_my_cadence_data()
 returns void
 language plpgsql
 security definer
@@ -178,9 +185,13 @@ begin
     raise exception 'Not authenticated';
   end if;
 
-  delete from auth.users where id = uid;
+  delete from cadence.workout_sets where user_id = uid;
+  delete from cadence.running_logs where user_id = uid;
+  delete from cadence.workout_sessions where user_id = uid;
+  delete from cadence.personal_records where user_id = uid;
+  delete from cadence.program_states where user_id = uid;
 end;
 $$;
 
-revoke all on function public.delete_my_account() from public, anon;
-grant execute on function public.delete_my_account() to authenticated;
+revoke all on function cadence.delete_my_cadence_data() from public, anon;
+grant execute on function cadence.delete_my_cadence_data() to authenticated;

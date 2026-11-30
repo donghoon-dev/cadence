@@ -1,4 +1,6 @@
-/** Public Supabase values (ADR 0003: publishable key only, RLS enforces isolation). */
+/** Public Supabase values (ADR 0003 & ADR 0004: publishable key + `cadence` Postgres schema). */
+export const CADENCE_DB_SCHEMA = "cadence" as const;
+
 export function hasSupabaseEnv(): boolean {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -10,7 +12,11 @@ export function hasSupabaseEnv(): boolean {
   );
 }
 
-export function supabaseEnv(): { url: string; key: string } {
+export function supabaseEnv(): {
+  url: string;
+  key: string;
+  schema: typeof CADENCE_DB_SCHEMA;
+} {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
@@ -18,5 +24,5 @@ export function supabaseEnv(): { url: string; key: string } {
       "NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are not set.",
     );
   }
-  return { url, key };
+  return { url, key, schema: CADENCE_DB_SCHEMA };
 }

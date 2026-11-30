@@ -563,7 +563,7 @@ export function HistoryView() {
               onClick={() => setShowDeleteConfirm((v) => !v)}
               className="min-h-[44px] text-warning-fg underline underline-offset-4"
             >
-              계정 및 데이터 삭제
+              운동 데이터 영구 삭제
             </button>
           )}
         </div>
@@ -571,8 +571,8 @@ export function HistoryView() {
         {showDeleteConfirm && store.account.signedIn && (
           <div className="mt-3 space-y-2.5 rounded-xl bg-warning-bg p-3 text-warning-fg">
             <p>
-              계정을 삭제하면 모든 근력·러닝·최고 기록이 즉시 영구 삭제되며 복구할
-              수 없어요.
+              실행하면 Cadence에 저장된 모든 근력·러닝·최고 기록이 즉시 영구 삭제되며
+              복구할 수 없어요.
             </p>
             <label className="flex items-center gap-2">
               <input
@@ -581,7 +581,7 @@ export function HistoryView() {
                 onChange={(e) => setDeleteChecked(e.target.checked)}
                 className="h-4 w-4"
               />
-              <span>모든 운동 기록 영구 삭제에 동의합니다</span>
+              <span>모든 Cadence 운동 기록 영구 삭제에 동의합니다</span>
             </label>
             <button
               type="button"
@@ -589,7 +589,7 @@ export function HistoryView() {
               onClick={() => void handleConfirmDeleteAccount()}
               className="min-h-[44px] w-full rounded-xl bg-foreground font-semibold text-background disabled:opacity-40"
             >
-              {deleting ? "삭제 처리 중..." : "계정 영구 삭제 실행"}
+              {deleting ? "삭제 처리 중..." : "운동 데이터 영구 삭제 실행"}
             </button>
           </div>
         )}

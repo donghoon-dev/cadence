@@ -71,7 +71,7 @@ export function SignInCard() {
 
         {deleted && (
           <div className="mt-5 rounded-2xl border border-border bg-surface p-3.5 text-xs text-foreground">
-            계정과 저장된 모든 운동 기록이 즉시 삭제되었어요.
+            저장된 모든 Cadence 운동 기록이 즉시 삭제되었어요.
           </div>
         )}
 

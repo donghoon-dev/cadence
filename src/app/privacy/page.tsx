@@ -38,10 +38,10 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2 className="font-semibold">4. 계정 및 데이터 즉시 삭제</h2>
+          <h2 className="font-semibold">4. 운동 데이터 즉시 삭제</h2>
           <p className="mt-1 text-muted">
-            앱 내 기록 탭 하단의 계정 삭제 기능을 실행하면 인증 계정과 연결된 모든
-            운동·달리기·최고 기록 데이터가 즉시 영구 삭제됩니다.
+            앱 내 기록 탭 하단의 데이터 삭제 기능을 실행하면 본인 계정의 모든
+            Cadence 운동·달리기·최고 기록 데이터가 즉시 영구 삭제되고 로그아웃됩니다.
           </p>
         </section>
       </div>

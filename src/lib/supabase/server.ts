@@ -7,8 +7,9 @@ import { supabaseEnv } from "./env";
 export async function createClient() {
   await connection();
   const cookieStore = await cookies();
-  const { url, key } = supabaseEnv();
+  const { url, key, schema } = supabaseEnv();
   return createServerClient(url, key, {
+    db: { schema },
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll(toSet) {
