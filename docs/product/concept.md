@@ -7,7 +7,7 @@ A calm, zero-friction mobile PWA built primarily for daily personal use: open th
 ## 2. Non-Goals (Intentional Exclusions)
 
 - **No medical or body-composition PII**: Checkup PDFs, blood test panels, blood pressure, vaccinations, and InBody records live exclusively in the local `../health` folder ([ADR 0001](../adr/0001-pure-workout-scope-and-privacy-split.md)).
-- **No daily lifestyle nagging**: Sleep and alcohol logging are excluded from MVP so the app is opened strictly for workouts, avoiding daily manual-entry fatigue.
+- **No daily lifestyle nagging or push notifications**: Sleep/alcohol logging and scheduled Web Push reminders are intentionally excluded so the app is opened calmly on the user's own terms without notification fatigue ([ADR 0006](../adr/0006-pull-only-calm-ux-without-push-notifications.md)).
 - **No noisy gamification**: No XP bars, coins, badges, emojis, or arcade copy. Satisfaction comes from crisp set completion, streak continuity, PR deltas, and variation promotions.
 - **No bloated exercise library**: Curated around the creator's minimal bodyweight + core + running program rather than hundreds of gym machines.
 
@@ -48,4 +48,3 @@ All tables carry `user_id uuid not null references auth.users(id) on delete casc
 - **`workout_sets`**: `id` (UUID PK), `user_id`, `session_id`, `date`, `exercise`, `variation`, `set_no`, `reps`, `hold_sec`, `added_kg`, `rpe`, `form_issue` (boolean), `notes`.
 - **`running_logs`**: `id` (UUID PK), `user_id`, `session_id`, `date`, `run_type` (`easy` | `long` | `interval` | `tempo` | `race_effort`), `distance_km`, `duration_sec`, `pace_sec_km`, `avg_hr`, `max_hr`, `cadence_spm`, `hr_drop_1min`, `split_5k_sec`, `rpe`, `is_pr`, `notes`.
 - **`personal_records`**: `id` (UUID PK), `user_id`, `metric` (`run_5k_sec` | `run_10k_sec` | `pullup_max_reps` | `pushup_max_reps`), `value_num`, `achieved_on`, `context_note`.
-- **`push_subscriptions`** *(Phase 2)*: `id`, `user_id`, `endpoint`, `p256dh`, `auth`, `notify_hour_kst`.

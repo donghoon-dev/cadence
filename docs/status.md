@@ -4,7 +4,7 @@
 - **Current Version**: **`v0.3.0` (Calm Progressive-Disclosure UI, Full Record Edit/Delete, Offline Shell & Changelog)**
 - **Production URL**: **https://cadence-coral-eta.vercel.app** (`main` push → Vercel `icn1` Seoul auto-deploy)
 - **Repository**: **https://github.com/donghoon-dev/cadence**
-- **Current Phase**: **`v0.3.0` Ready** — Full user personalization ([ADR 0005](adr/0005-customizable-schedule-goals-and-onboarding.md)), low-burden progressive-disclosure mobile UI, complete edit/delete across PRs, running logs, and strength sets, offline app-shell Service Worker (`public/sw.js` + `public/offline.html`), in-app `/changelog`, and isolated `cadence` Postgres schema ([ADR 0004](adr/0004-shared-supabase-schema-isolation.md)).
+- **Current Phase**: **`v0.3.0` Deployed (All Phase 1 & Phase 2 Roadmap Items Complete)** — Full user personalization ([ADR 0005](adr/0005-customizable-schedule-goals-and-onboarding.md)), low-burden progressive-disclosure mobile UI, complete edit/delete across PRs, running logs, and strength sets, offline app-shell Service Worker (`public/sw.js` + `public/offline.html`), in-app `/changelog`, pull-only zero-notification architecture ([ADR 0006](adr/0006-pull-only-calm-ux-without-push-notifications.md)), and isolated `cadence` Postgres schema ([ADR 0004](adr/0004-shared-supabase-schema-isolation.md)).
 
 ---
 
@@ -35,9 +35,10 @@
 - [x] **Low-Burden Progressive-Disclosure UI**: Stripped verbose copy across `/today`, `/program`, `/history`, `RunLogSheet`, and `OnboardingCard`; tucked exercise cues/safety notes behind `자세 팁`, collapsed optional running telemetry behind `선택 항목`, turned the 5 exercise ladders and 8-week running schedule into compact accordions, and replaced blind 5-click weekday cycling with a direct 1-tap day slot picker.
 - [x] **Offline Navigation Service Worker (`public/sw.js` + `public/offline.html`)**: Added safe app-shell caching and Korean offline fallback strictly bypassing `/auth/*`, `/sign-in`, `/api/*`, RSC flight requests, and Server Actions.
 - [x] **In-App Release Notes (`/changelog` + `CHANGELOG.md`)**: Added structured version history linked from `/history` (`24/24` unit tests passing).
+- [x] **ADR 0006 (Pull-Only Calm UX — No Push Notifications)**: Closed Open Decision #5 by intentionally excluding scheduled Web Push notifications to prevent notification fatigue and keep Vercel free of `service_role` / VAPID secret keys ([ADR 0006](adr/0006-pull-only-calm-ux-without-push-notifications.md)).
 
 ---
 
-## 2. Prioritized Next Steps (Phase 2 — Remaining Decision)
+## 2. Prioritized Next Steps (Iterative Real-World Use)
 
-1. **Resolve Open Decision #5 — Routine Web Push Notifications ([README.md](README.md))**: Confirm with owner whether to intentionally exclude push notifications (zero notification fatigue, zero server secret keys) or schedule a daily Vercel Hobby Cron summary at a chosen KST hour (`cadence.push_subscriptions` + VAPID keys).
+1. **Real-World Workout Dogfooding**: Fine-tune set-adjustment ergonomics, rest/hold timer cues, or variation progression thresholds based on hands-on training feedback.

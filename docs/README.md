@@ -21,4 +21,6 @@ Once decided, record a numbered ADR under `docs/adr/` and strike/remove the item
 2. ~~Product Scope & Privacy Boundary~~: Pure workout & running tracker in `cadence`; medical/checkup/InBody data remains local-only in `../health`; sleep/alcohol excluded from MVP to keep daily friction minimal. ([ADR 0001](adr/0001-pure-workout-scope-and-privacy-split.md))
 3. ~~Progression Mechanics~~: Fixed low rep counts + variation difficulty ladders + 2-RIR final sets + upper-body maintenance mode. ([ADR 0002](adr/0002-difficulty-first-progression-engine.md))
 4. ~~Client, Auth & Hosting Stack~~: Mobile-first Next.js 16 PWA + Supabase (Google OAuth + `user_id` RLS, publishable key only) + Vercel (`icn1`). ([ADR 0003](adr/0003-nextjs-pwa-supabase-vercel-stack.md))
-5. **Phase 2 Morning Web Push Schedule**: Decide default notification hour (e.g., `08:00 KST`) and whether to send via Vercel Hobby daily Cron when implementing Phase 2 notifications.
+5. ~~Morning Web Push Notifications~~: Intentionally excluded to preserve a calm, pull-only UX with zero notification fatigue and zero RLS-bypassing server secrets. ([ADR 0006](adr/0006-pull-only-calm-ux-without-push-notifications.md))
+
+*(No unresolved open decisions at this time.)*
