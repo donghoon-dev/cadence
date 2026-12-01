@@ -6,6 +6,7 @@ import {
   type ExerciseStageState,
   type OnboardingSetupInput,
   type PersonalRecord,
+  type PersonalRecordMetric,
   type PrCandidate,
   type ProgramState,
   type RoutineSlotKind,
@@ -31,6 +32,7 @@ import {
   getDayOfWeekIndex,
   getDefaultLongRunKmForWeek,
   isExerciseEnabled,
+  replacePersonalRecordForMetric,
   resolvePreferences,
   sumWeeklyRunningKm,
   swapDateSlots,
@@ -38,12 +40,16 @@ import {
   transitionUpperBodyToMaintenance,
 } from "@/domain";
 import {
+  deleteAllStrengthForDateCloudAction,
+  deleteRunningLogCloudAction,
   deleteSessionCloudAction,
   deleteStrengthSetCloudAction,
   insertPersonalRecordsCloudAction,
   insertRunningLogCloudAction,
+  replacePersonalRecordMetricCloudAction,
   saveProgramStateCloudAction,
   updateExerciseSetsMetaCloudAction,
+  updateRunningLogCloudAction,
   upsertSessionCloudAction,
   upsertStrengthSetCloudAction,
 } from "@/server/workout-actions";
@@ -164,11 +170,16 @@ export function hydrateCadenceStore(
   });
 }
 
-function makeId(prefix: string): string {
+function makeId(_prefix?: string): string {
+  void _prefix;
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `${prefix}-${crypto.randomUUID()}`;
+    return crypto.randomUUID();
   }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (ch) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = ch === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 export function getTodayKstIso(): string {
@@ -187,22 +198,52 @@ export function completeOnboardingSetup(input: OnboardingSetupInput): void {
   const curr = readSnapshot();
   const { programState, initialRecords } = buildProgramFromOnboarding(input);
 
-  const appendedRecords: PersonalRecord[] = initialRecords.map((r) => ({
-    id: makeId("pr"),
-    ...r,
-  }));
+  const pullInit = initialRecords.find((r) => r.metric === "pullup_max_reps");
+  const pushInit = initialRecords.find((r) => r.metric === "pushup_max_reps");
+
+  const pullRecord: PersonalRecord | null = pullInit
+    ? { id: makeId("pr"), ...pullInit }
+    : null;
+  const pushRecord: PersonalRecord | null = pushInit
+    ? { id: makeId("pr"), ...pushInit }
+    : null;
+
+  let nextRecords = replacePersonalRecordForMetric(
+    curr.personalRecords,
+    "pullup_max_reps",
+    pullRecord,
+  );
+  nextRecords = replacePersonalRecordForMetric(
+    nextRecords,
+    "pushup_max_reps",
+    pushRecord,
+  );
 
   writeSnapshot({
     ...curr,
     programState,
-    personalRecords: [...curr.personalRecords, ...appendedRecords],
+    personalRecords: nextRecords,
   });
 
   if (curr.account.signedIn) {
     void saveProgramStateCloudAction(programState);
-    if (appendedRecords.length > 0) {
-      void insertPersonalRecordsCloudAction(appendedRecords);
-    }
+    void replacePersonalRecordMetricCloudAction("pullup_max_reps", pullRecord);
+    void replacePersonalRecordMetricCloudAction("pushup_max_reps", pushRecord);
+  }
+}
+
+export function reopenOnboardingSetup(): void {
+  const curr = readSnapshot();
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    onboardingCompleted: false,
+  };
+  writeSnapshot({
+    ...curr,
+    programState: nextProgramState,
+  });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
   }
 }
 
@@ -789,6 +830,7 @@ export function recordRunningLogEntry(input: RecordRunInput): RecordRunResult {
 
   if (curr.account.signedIn) {
     void insertRunningLogCloudAction(input.sessionType, {
+      id: log.id,
       date: log.date,
       runType: log.runType,
       distanceKm: log.distanceKm,
@@ -810,6 +852,188 @@ export function recordRunningLogEntry(input: RecordRunInput): RecordRunResult {
   }
 
   return { log, newPrs, volumeGuardrail };
+}
+
+export interface UpdateRunInput {
+  date?: string;
+  runType: RunType;
+  distanceKm: number;
+  durationSec: number;
+  avgHr: number | null;
+  cadenceSpm: number | null;
+  hrDrop1Min: number | null;
+  split5kSec: number | null;
+  rpe: number | null;
+  notes: string | null;
+}
+
+export function updateRunningLogEntry(
+  id: string,
+  input: UpdateRunInput,
+): RunningLog | null {
+  const curr = readSnapshot();
+  const existing = curr.runningLogs.find((r) => r.id === id);
+  if (!existing) return null;
+
+  const nextDate = input.date ?? existing.date;
+  const goals = resolvePreferences(curr.programState).goals;
+  const newPrs = detectRunningPrs(
+    {
+      date: nextDate,
+      runType: input.runType,
+      distanceKm: input.distanceKm,
+      durationSec: input.durationSec,
+      split5kSec: input.split5kSec,
+    },
+    curr.personalRecords,
+    goals,
+  );
+
+  const updated: RunningLog = {
+    ...existing,
+    date: nextDate,
+    runType: input.runType,
+    distanceKm: input.distanceKm,
+    durationSec: input.durationSec,
+    paceSecKm: calculatePaceSecPerKm(input.distanceKm, input.durationSec),
+    avgHr: input.avgHr,
+    cadenceSpm: input.cadenceSpm,
+    hrDrop1Min: input.hrDrop1Min,
+    split5kSec: input.split5kSec,
+    rpe: input.rpe,
+    isPr: existing.isPr || newPrs.length > 0,
+    notes: input.notes?.trim() ? input.notes.trim() : null,
+  };
+
+  const appendedRecords: PersonalRecord[] = newPrs.map((pr) => ({
+    id: makeId("pr"),
+    metric: pr.metric,
+    valueNum: pr.newValue,
+    achievedOn: pr.achievedOn,
+    contextNote: pr.contextNote,
+  }));
+
+  writeSnapshot({
+    ...curr,
+    runningLogs: curr.runningLogs.map((r) => (r.id === id ? updated : r)),
+    personalRecords: [...curr.personalRecords, ...appendedRecords],
+  });
+
+  if (curr.account.signedIn) {
+    void updateRunningLogCloudAction(id, {
+      date: updated.date,
+      runType: updated.runType,
+      distanceKm: updated.distanceKm,
+      durationSec: updated.durationSec,
+      paceSecKm: updated.paceSecKm,
+      avgHr: updated.avgHr,
+      cadenceSpm: updated.cadenceSpm,
+      hrDrop1Min: updated.hrDrop1Min,
+      split5kSec: updated.split5kSec,
+      rpe: updated.rpe,
+      isPr: updated.isPr,
+      notes: updated.notes,
+    });
+    if (appendedRecords.length > 0) {
+      void insertPersonalRecordsCloudAction(appendedRecords);
+    }
+  }
+
+  return updated;
+}
+
+export function deleteRunningLogEntry(id: string): void {
+  const curr = readSnapshot();
+  const target = curr.runningLogs.find((r) => r.id === id);
+  if (!target) return;
+
+  const remainingLogs = curr.runningLogs.filter((r) => r.id !== id);
+  const stillHasRunOnDate = remainingLogs.some((r) => r.date === target.date);
+
+  const nextSessions = stillHasRunOnDate
+    ? curr.sessions
+    : curr.sessions.filter(
+        (s) =>
+          !(
+            s.date === target.date &&
+            (s.sessionType === "point_run" ||
+              s.sessionType === "long_run" ||
+              s.sessionType === "easy_run")
+          ),
+      );
+
+  writeSnapshot({
+    ...curr,
+    runningLogs: remainingLogs,
+    sessions: nextSessions,
+  });
+
+  if (curr.account.signedIn) {
+    void deleteRunningLogCloudAction(
+      id,
+      stillHasRunOnDate ? undefined : target.date,
+    );
+  }
+}
+
+export function resetStrengthSessionForDate(dateIso: string): void {
+  const curr = readSnapshot();
+  writeSnapshot({
+    ...curr,
+    sets: curr.sets.filter((s) => s.date !== dateIso),
+    sessions: curr.sessions.filter(
+      (s) => !(s.date === dateIso && s.sessionType === "strength"),
+    ),
+  });
+  if (curr.account.signedIn) {
+    void deleteAllStrengthForDateCloudAction(dateIso);
+  }
+}
+
+export function saveManualPersonalRecord(
+  metric: PersonalRecordMetric,
+  valueNum: number | null,
+  achievedOn?: string,
+  contextNote = "직접 수정",
+): void {
+  const curr = readSnapshot();
+  const dateToUse = achievedOn ?? getTodayKstIso();
+  const nextRecord: PersonalRecord | null =
+    valueNum !== null && Number.isFinite(valueNum) && valueNum > 0
+      ? {
+          id: makeId("pr"),
+          metric,
+          valueNum: Math.round(valueNum * 100) / 100,
+          achievedOn: dateToUse,
+          contextNote,
+        }
+      : null;
+
+  const nextRecords = replacePersonalRecordForMetric(
+    curr.personalRecords,
+    metric,
+    nextRecord,
+  );
+
+  const isStrengthMetric =
+    metric === "pullup_max_reps" || metric === "pushup_max_reps";
+  const nextProgramState: ProgramState =
+    isStrengthMetric && nextRecord
+      ? { ...curr.programState, lastMaxTestDate: dateToUse }
+      : curr.programState;
+
+  writeSnapshot({
+    ...curr,
+    programState: nextProgramState,
+    personalRecords: nextRecords,
+  });
+
+  if (curr.account.signedIn) {
+    void replacePersonalRecordMetricCloudAction(metric, nextRecord);
+    if (nextProgramState !== curr.programState) {
+      void saveProgramStateCloudAction(nextProgramState);
+    }
+  }
 }
 
 export function enableUpperBodyMaintenanceMode(): void {
@@ -851,13 +1075,38 @@ export function recordMaxRepTestResult(
   ];
 
   const newPrs = detectStrengthPrs(syntheticSets, curr.personalRecords, goals);
-  const appendedRecords: PersonalRecord[] = newPrs.map((pr) => ({
-    id: makeId("pr"),
-    metric: pr.metric,
-    valueNum: pr.newValue,
-    achievedOn: pr.achievedOn,
-    contextNote: "1세트 최대 횟수 측정",
-  }));
+
+  const pullRecord: PersonalRecord | null =
+    pullupMax > 0
+      ? {
+          id: makeId("pr"),
+          metric: "pullup_max_reps",
+          valueNum: pullupMax,
+          achievedOn: dateIso,
+          contextNote: "1세트 최대 측정",
+        }
+      : null;
+  const pushRecord: PersonalRecord | null =
+    pushupMax > 0
+      ? {
+          id: makeId("pr"),
+          metric: "pushup_max_reps",
+          valueNum: pushupMax,
+          achievedOn: dateIso,
+          contextNote: "1세트 최대 측정",
+        }
+      : null;
+
+  let nextRecords = replacePersonalRecordForMetric(
+    curr.personalRecords,
+    "pullup_max_reps",
+    pullRecord,
+  );
+  nextRecords = replacePersonalRecordForMetric(
+    nextRecords,
+    "pushup_max_reps",
+    pushRecord,
+  );
 
   const completedAt = new Date().toISOString();
   const session: WorkoutSession = {
@@ -877,8 +1126,13 @@ export function recordMaxRepTestResult(
   writeSnapshot({
     ...curr,
     programState: nextProgramState,
-    sessions: [...curr.sessions, session],
-    personalRecords: [...curr.personalRecords, ...appendedRecords],
+    sessions: [
+      ...curr.sessions.filter(
+        (s) => !(s.date === dateIso && s.sessionType === "max_test"),
+      ),
+      session,
+    ],
+    personalRecords: nextRecords,
   });
 
   if (curr.account.signedIn) {
@@ -890,9 +1144,8 @@ export function recordMaxRepTestResult(
       completedAt,
     });
     void saveProgramStateCloudAction(nextProgramState);
-    if (appendedRecords.length > 0) {
-      void insertPersonalRecordsCloudAction(appendedRecords);
-    }
+    void replacePersonalRecordMetricCloudAction("pullup_max_reps", pullRecord);
+    void replacePersonalRecordMetricCloudAction("pushup_max_reps", pushRecord);
   }
 
   return newPrs;

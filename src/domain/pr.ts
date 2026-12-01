@@ -185,3 +185,30 @@ export function detectStrengthPrs(
 
   return candidates;
 }
+
+export const PERSONAL_RECORD_LABELS: Record<
+  PersonalRecordMetric,
+  { label: string; unit: "time" | "reps" }
+> = {
+  run_10k_sec: { label: "10km 최고", unit: "time" },
+  run_5k_sec: { label: "5km 최고", unit: "time" },
+  pullup_max_reps: { label: "턱걸이 최대", unit: "reps" },
+  pushup_max_reps: { label: "팔굽혀펴기 최대", unit: "reps" },
+};
+
+/**
+ * Replaces or clears all stored records for a single PR metric so users can
+ * freely correct typos, lower overestimated baselines, or reset a metric.
+ */
+export function replacePersonalRecordForMetric(
+  existingRecords: readonly PersonalRecord[],
+  metric: PersonalRecordMetric,
+  nextRecord: PersonalRecord | null,
+): PersonalRecord[] {
+  const withoutMetric = existingRecords.filter((r) => r.metric !== metric);
+  if (!nextRecord || nextRecord.valueNum <= 0) {
+    return withoutMetric;
+  }
+  return [nextRecord, ...withoutMetric];
+}
+

@@ -29,6 +29,7 @@ import {
   parseDurationInput,
   programStateSchema,
   recommendInitialExerciseStages,
+  replacePersonalRecordForMetric,
   resolveCycleWeekPlan,
   resolveEffectivePrescription,
   resolvePostSessionStage,
@@ -743,5 +744,33 @@ describe("Cadence Domain Engine — Personalization, Onboarding & Schedule Swaps
         preferences: resetWedPrefs,
       }).kind,
     ).toBe("rest");
+  });
+
+  it("replaces, lowers, or clears PR metrics and honors manual long-run overrides on Week 4 & 8", () => {
+    const basePrs = createBaselinePersonalRecords();
+    expect(evaluateUpperBodyGoals(basePrs).pullupMax).toBe(14);
+
+    // Lowering pull-up max from 14 -> 9 replaces prior higher entries cleanly
+    const lowered = replacePersonalRecordForMetric(basePrs, "pullup_max_reps", {
+      id: "pr-edit-1",
+      metric: "pullup_max_reps",
+      valueNum: 9,
+      achievedOn: "2026-12-01",
+      contextNote: "직접 수정",
+    });
+    expect(evaluateUpperBodyGoals(lowered).pullupMax).toBe(9);
+
+    // Clearing pull-up max sets it back to 0 (no record)
+    const cleared = replacePersonalRecordForMetric(
+      lowered,
+      "pullup_max_reps",
+      null,
+    );
+    expect(evaluateUpperBodyGoals(cleared).pullupMax).toBe(0);
+
+    // Week 4 and Week 8 still default to reduced distances, but honor explicit user overrides
+    expect(resolveCycleWeekPlan(4, "tempo").longRun.distanceKm).toBe(10);
+    expect(resolveCycleWeekPlan(4, "tempo", 7).longRun.distanceKm).toBe(7);
+    expect(resolveCycleWeekPlan(8, "tempo", 6).longRun.distanceKm).toBe(6);
   });
 });

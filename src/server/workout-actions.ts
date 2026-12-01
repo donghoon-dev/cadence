@@ -344,9 +344,16 @@ export async function updateExerciseSetsMetaCloudAction(
     .eq("exercise", exercise);
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: string): boolean {
+  return UUID_RE.test(value);
+}
+
 export async function insertRunningLogCloudAction(
   sessionType: "point_run" | "long_run" | "easy_run",
-  log: Omit<RunningLog, "id" | "sessionId">,
+  log: Omit<RunningLog, "sessionId">,
 ): Promise<void> {
   if (!hasSupabaseEnv()) return;
   const supabase = await createClient();
@@ -364,6 +371,7 @@ export async function insertRunningLogCloudAction(
   });
 
   await supabase.from("running_logs").insert({
+    ...(isValidUuid(log.id) ? { id: log.id } : {}),
     user_id: user.id,
     session_id: sessionId,
     date: log.date,
@@ -382,8 +390,106 @@ export async function insertRunningLogCloudAction(
   });
 }
 
+export async function updateRunningLogCloudAction(
+  id: string,
+  patch: {
+    date: string;
+    runType: RunningLog["runType"];
+    distanceKm: number;
+    durationSec: number;
+    paceSecKm: number;
+    avgHr: number | null;
+    cadenceSpm: number | null;
+    hrDrop1Min: number | null;
+    split5kSec: number | null;
+    rpe: number | null;
+    isPr: boolean;
+    notes: string | null;
+  },
+): Promise<void> {
+  if (!hasSupabaseEnv() || !isValidUuid(id)) return;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return;
+
+  await supabase
+    .from("running_logs")
+    .update({
+      date: patch.date,
+      run_type: patch.runType,
+      distance_km: patch.distanceKm,
+      duration_sec: patch.durationSec,
+      pace_sec_km: patch.paceSecKm,
+      avg_hr: patch.avgHr,
+      cadence_spm: patch.cadenceSpm,
+      hr_drop_1min: patch.hrDrop1Min,
+      split_5k_sec: patch.split5kSec,
+      rpe: patch.rpe,
+      is_pr: patch.isPr,
+      notes: patch.notes,
+    })
+    .eq("id", id)
+    .eq("user_id", user.id);
+}
+
+export async function deleteRunningLogCloudAction(
+  id: string,
+  cleanupRunSessionsOnDate?: string,
+): Promise<void> {
+  if (!hasSupabaseEnv()) return;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return;
+
+  if (isValidUuid(id)) {
+    await supabase
+      .from("running_logs")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id);
+  }
+
+  if (cleanupRunSessionsOnDate) {
+    await supabase
+      .from("workout_sessions")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("date", cleanupRunSessionsOnDate)
+      .in("session_type", ["point_run", "long_run", "easy_run"]);
+  }
+}
+
+export async function deleteAllStrengthForDateCloudAction(
+  date: string,
+): Promise<void> {
+  if (!hasSupabaseEnv()) return;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return;
+
+  await Promise.all([
+    supabase
+      .from("workout_sets")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("date", date),
+    supabase
+      .from("workout_sessions")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("date", date)
+      .eq("session_type", "strength"),
+  ]);
+}
+
 export async function insertPersonalRecordsCloudAction(
-  records: readonly Omit<PersonalRecord, "id">[],
+  records: readonly PersonalRecord[],
 ): Promise<void> {
   if (!hasSupabaseEnv() || records.length === 0) return;
   const supabase = await createClient();
@@ -394,6 +500,7 @@ export async function insertPersonalRecordsCloudAction(
 
   await supabase.from("personal_records").insert(
     records.map((pr) => ({
+      ...(isValidUuid(pr.id) ? { id: pr.id } : {}),
       user_id: user.id,
       metric: pr.metric,
       value_num: pr.valueNum,
@@ -401,6 +508,35 @@ export async function insertPersonalRecordsCloudAction(
       context_note: pr.contextNote,
     })),
   );
+}
+
+export async function replacePersonalRecordMetricCloudAction(
+  metric: PersonalRecord["metric"],
+  record: PersonalRecord | null,
+): Promise<void> {
+  if (!hasSupabaseEnv()) return;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return;
+
+  await supabase
+    .from("personal_records")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("metric", metric);
+
+  if (record && record.valueNum > 0) {
+    await supabase.from("personal_records").insert({
+      ...(isValidUuid(record.id) ? { id: record.id } : {}),
+      user_id: user.id,
+      metric: record.metric,
+      value_num: record.valueNum,
+      achieved_on: record.achievedOn,
+      context_note: record.contextNote,
+    });
+  }
 }
 
 export async function deleteMyAccountCloudAction(): Promise<{

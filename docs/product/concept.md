@@ -16,12 +16,11 @@ A calm, zero-friction mobile PWA built primarily for daily personal use: open th
 ### Tab 1 — `오늘` (`/today`, default route)
 - **First-Login 1-Minute Onboarding (`OnboardingCard`)**: New users select their preferred weekly routine days, current pull-up/push-up capacity & goals, active exercises, and 5km/10km running goals + starting long-run distance (`ADR 0005`), automatically setting entry variations and training pace zones without injecting another user's PRs.
 - **Today's Routine Card**: Resolved from personalized `weeklySchedule` + per-date `dateOverrides` + `program_states` + any active `rest_override`:
-  - **Strength Day**: Enabled bodyweight & core exercise cards (`턱걸이`, `팔굽혀펴기`, `스플릿 스쿼트`, `레그레이즈`, `사이드 플랭크`).
+  - **Strength Day**: Enabled bodyweight & core exercise cards (`턱걸이`, `팔굽혀펴기`, `스플릿 스쿼트`, `레그레이즈`, `사이드 플랭크`) with posture cues tucked behind an on-demand `자세 팁` toggle for low visual load.
     - Tapping a set pill marks it complete optimistically, starts the bottom **Rest Timer** (default 90–120s, customizable per exercise), and holds **Screen Wake Lock**.
-    - Final set of unassisted pull-ups and push-ups opens a quick `±` stepper seeded from the previous session ("2개 여유 남기고 최대").
+    - Once any set is checked, an inline single-row stepper allows adjusting reps or hold seconds on **any** checked set (`1~N세트`), alongside compact `벅참` and `허리 뜸` toggles and a two-tap `초기화` session reset.
     - Side plank embeds a countdown timer right inside the card.
-    - Leg raise includes a single-tap form check (`허리 뜸 / 첫 동작 떨림`) that prevents premature promotion or suggests stepping down.
-  - **Running Day (`point_run` / `long_run` / `easy_run`)**: Displays today's target workout using pace zones derived from the user's 5km/10km goals. Completing opens a clean sheet for distance, time (auto-calculates pace), cadence, avg HR, 1-min HR recovery drop, optional 5km split, and short note.
+  - **Running Day (`point_run` / `long_run` / `easy_run`)**: Displays today's target workout using pace zones derived from the user's 5km/10km goals (with a collapsible `페이스 기준표`). Recording shows only `거리` + `시간` by default, keeping telemetry (`심박`, `케이던스`, `1분 회복`, `5km 구간`, `메모`) in an expandable drawer, and supports inline edit/delete on saved logs.
   - **Rest Day**: Calm recovery state + optional easy/free run logging.
 - **Daily Schedule Override & Weekday Swap (`일정 변경`)**: Directly switch today's planned slot (`근력` / `포인트` / `장거리` / `조깅` / `휴식`) or swap today with any other day in the current week in two taps.
 - **Neutral Rest Override (`오늘 쉬어가기`)**: One tap marks today as an intentional rest override (for checkups, travel, soreness) without breaking adherence logic or asking for medical details.
@@ -35,12 +34,10 @@ A calm, zero-friction mobile PWA built primarily for daily personal use: open th
 - **Max-Rep Test Reminder**: Tracks the 4–6 week re-test cycle for pull-ups and push-ups.
 
 ### Tab 3 — `기록` (`/history`)
-- **Adherence Dot Calendar**: Clean weekly/monthly grid marking strength, running, and intentional rest days.
-- **Core Progress Views**:
-  1. Pull-up & push-up final-set / max-test trend
-  2. Running PR board (`5km`, `10km`) + pace & cadence log list
-  3. Weekly running distance vs `+10%` safe progression guide
-- **Portable Export**: One-tap CSV / Markdown export compatible with local scripts and AI coaching sessions.
+- **Editable Personal Record Board**: Tappable 2×2 PR cards (`10km`, `5km`, `턱걸이 최대`, `팔굽혀펴기 최대`) supporting direct edit, downward correction, and reset (`기록 비우기`).
+- **Interactive Adherence Dot Calendar**: Monthly grid marking strength, running, and intentional rest days; tapping any date previews its logs and opens `/today?date=YYYY-MM-DD` for editing.
+- **Editable Running History**: Weekly running distance vs `+10%` safe progression guide + paginated run list with inline edit and delete.
+- **Portable Export & Release Notes**: One-tap CSV / Markdown export, `/changelog` release history, `/privacy`, and two-step data deletion.
 
 ## 4. Conceptual Data Schema (Supabase Postgres + Owner RLS)
 

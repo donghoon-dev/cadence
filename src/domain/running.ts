@@ -201,13 +201,9 @@ export function resolveCycleWeekPlan(
     week,
     effectiveGoals.baseLongRunKm,
   );
-  // Recovery (Week 4) and Test (Week 8) weeks enforce their reduced long-run cap.
   const isRecoveryWeek = week === 4;
   const isTestWeek = week === 8;
-  const longRunDistance =
-    isRecoveryWeek || isTestWeek
-      ? defaultLongRunKm
-      : (overrideLongRunKm ?? defaultLongRunKm);
+  const longRunDistance = overrideLongRunKm ?? defaultLongRunKm;
 
   const pointRun = resolvePointRunForWeek(week, pointType, effectiveGoals);
   const longRun: LongRunPrescription = isTestWeek
