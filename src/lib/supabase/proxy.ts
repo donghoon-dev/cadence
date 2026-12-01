@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isKnownAppPath } from "@/lib/safe-next";
 import { hasSupabaseEnv, supabaseEnv } from "./env";
 
-const PUBLIC_PATHS = ["/sign-in", "/auth", "/privacy"];
+const PUBLIC_PATHS = ["/sign-in", "/auth", "/privacy", "/changelog"];
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some(

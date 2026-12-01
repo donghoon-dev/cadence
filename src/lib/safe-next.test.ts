@@ -8,6 +8,7 @@ describe("safeNext post-login path allowlist", () => {
     expect(safeNext("/program")).toBe("/program");
     expect(safeNext("/history?month=2026-11")).toBe("/history?month=2026-11");
     expect(safeNext("/privacy")).toBe("/privacy");
+    expect(safeNext("/changelog")).toBe("/changelog");
   });
 
   it("falls back to /today for unknown routes or open-redirect attempts", () => {

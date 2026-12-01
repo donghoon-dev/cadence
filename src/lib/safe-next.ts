@@ -1,4 +1,10 @@
-const KNOWN_APP_PREFIXES = ["/today", "/program", "/history", "/privacy"] as const;
+const KNOWN_APP_PREFIXES = [
+  "/today",
+  "/program",
+  "/history",
+  "/privacy",
+  "/changelog",
+] as const;
 
 export function isKnownAppPath(pathname: string): boolean {
   return KNOWN_APP_PREFIXES.some(

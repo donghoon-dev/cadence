@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Cadence — 오프라인</title>
+    <style>
+      :root {
+        --bg: #f6f5f1;
+        --surface: #ffffff;
+        --fg: #181a18;
+        --muted: #666a64;
+        --border: #e3e1da;
+        --accent: #244538;
+        --accent-fg: #f8faf8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #121312;
+          --surface: #1b1d1b;
+          --fg: #f1f2ef;
+          --muted: #9aa099;
+          --border: #2b2e2b;
+          --accent: #8fc4ad;
+          --accent-fg: #102019;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: -apple-system, BlinkMacSystemFont, "Pretendard",
+          "Apple SD Gothic Neo", sans-serif;
+        word-break: keep-all;
+      }
+      main {
+        width: 100%;
+        max-width: 360px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 24px;
+      }
+      p.eyebrow {
+        margin: 0;
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      h1 {
+        margin: 6px 0 8px;
+        font-size: 19px;
+        font-weight: 600;
+      }
+      p.desc {
+        margin: 0 0 20px;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      a.btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        width: 100%;
+        border-radius: 14px;
+        background: var(--accent);
+        color: var(--accent-fg);
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">Cadence · 오프라인</p>
+      <h1>네트워크 연결을 확인해 주세요</h1>
+      <p class="desc">
+        연결이 돌아오면 저장된 루틴과 기록을 바로 이어서 불러옵니다.
+      </p>
+      <a class="btn" href="/today">다시 시도</a>
+    </main>
+  </body>
+</html>
