@@ -2,27 +2,33 @@
 
 import { useMemo, useState } from "react";
 import {
+  ROUTINE_SLOT_KINDS,
+  ROUTINE_SLOT_LABELS,
   type ExerciseKey,
   type ExerciseStageState,
   type PlannedExerciseCard,
-  REFERENCE_PACE_ZONES,
   addCalendarDays,
   evaluateExerciseSession,
+  evaluateUpperBodyGoals,
   formatDuration,
   formatPace,
+  getEffectiveSlotForDate,
   resolvePostSessionStage,
+  resolvePreferences,
   resolveTodayRoutine,
 } from "@/domain";
+import { OnboardingCard } from "@/components/onboarding/onboarding-card";
 import {
   type CompleteStrengthResult,
   completeStrengthSessionForDate,
   enableUpperBodyMaintenanceMode,
   getMondayOfIsoWeek,
   getTodayKstIso,
+  overrideRoutineForDate,
   recordMaxRepTestResult,
   removeStrengthSetLog,
   setExerciseStage,
-  toggleHeavyLegsShift,
+  swapRoutineDates,
   toggleRestOverrideForDate,
   updateExerciseMetaForDate,
   upsertStrengthSetLog,
@@ -48,14 +54,33 @@ export function TodayView() {
   const [strengthSummary, setStrengthSummary] =
     useState<CompleteStrengthResult | null>(null);
   const [showOptionalRunSheet, setShowOptionalRunSheet] = useState(false);
+  const [showScheduleEditor, setShowScheduleEditor] = useState(false);
   const [showMaxTestModal, setShowMaxTestModal] = useState(false);
-  const [pullupTestInput, setPullupTestInput] = useState("14");
-  const [pushupTestInput, setPushupTestInput] = useState("20");
+
+  const prefs = useMemo(
+    () => resolvePreferences(store.programState),
+    [store.programState],
+  );
+  const upperGoals = useMemo(
+    () => evaluateUpperBodyGoals(store.personalRecords, prefs.goals),
+    [store.personalRecords, prefs.goals],
+  );
+
+  const [pullupTestInput, setPullupTestInput] = useState<string | null>(null);
+  const [pushupTestInput, setPushupTestInput] = useState<string | null>(null);
 
   const mondayIso = useMemo(
     () => getMondayOfIsoWeek(selectedDate),
     [selectedDate],
   );
+  const tuesdayOfSelectedWeek = useMemo(
+    () => addCalendarDays(mondayIso, 1),
+    [mondayIso],
+  );
+  const isTuesdayShifted = store.shiftedTuesdays.includes(
+    tuesdayOfSelectedWeek,
+  );
+
   const weekDays = useMemo(
     () =>
       Array.from({ length: 7 }, (_, idx) => {
@@ -67,23 +92,18 @@ export function TodayView() {
         const hasRestOverride = store.sessions.some(
           (s) => s.date === date && s.sessionType === "rest_override",
         );
+        const slotInfo = getEffectiveSlotForDate(date, prefs);
         return {
           date,
           shortLabel: SHORT_WEEKDAYS[idx],
           dayNum,
           hasCompleted,
           hasRestOverride,
+          slot: slotInfo.slot,
+          isOverridden: slotInfo.isOverridden,
         };
       }),
-    [mondayIso, store.sessions],
-  );
-
-  const tuesdayOfSelectedWeek = useMemo(
-    () => addCalendarDays(mondayIso, 1),
-    [mondayIso],
-  );
-  const isTuesdayShifted = store.shiftedTuesdays.includes(
-    tuesdayOfSelectedWeek,
+    [mondayIso, store.sessions, prefs],
   );
 
   const plan = useMemo(
@@ -119,6 +139,14 @@ export function TodayView() {
       s.status === "completed",
   );
 
+  if (store.account.hydrated && store.programState.onboardingCompleted === false) {
+    return (
+      <div className="mx-auto max-w-md px-4 pt-5 pb-32">
+        <OnboardingCard todayIso={todayIso} />
+      </div>
+    );
+  }
+
   function triggerRestTimer(seconds: number, label: string) {
     setRestTimer((prev) => ({
       key: (prev?.key ?? 0) + 1,
@@ -131,6 +159,7 @@ export function TodayView() {
     setSelectedDate(date);
     setStrengthSummary(null);
     setShowOptionalRunSheet(false);
+    setShowScheduleEditor(false);
   }
 
   function handleToggleSetPill(card: PlannedExerciseCard, setNo: number) {
@@ -224,8 +253,12 @@ export function TodayView() {
 
   function handleSaveMaxTest(e: React.FormEvent) {
     e.preventDefault();
-    const pullupVal = Math.max(0, Math.trunc(Number(pullupTestInput) || 0));
-    const pushupVal = Math.max(0, Math.trunc(Number(pushupTestInput) || 0));
+    const pullRaw =
+      pullupTestInput ?? String(upperGoals.pullupMax || 5);
+    const pushRaw =
+      pushupTestInput ?? String(upperGoals.pushupMax || 15);
+    const pullupVal = Math.max(0, Math.trunc(Number(pullRaw) || 0));
+    const pushupVal = Math.max(0, Math.trunc(Number(pushRaw) || 0));
     if (pullupVal <= 0 && pushupVal <= 0) return;
 
     recordMaxRepTestResult(selectedDate, pullupVal, pushupVal);
@@ -240,6 +273,9 @@ export function TodayView() {
     const count = setsForDate.filter((s) => s.exercise === c.exercise).length;
     return sum + Math.min(c.sets.length, count);
   }, 0);
+
+  const activeRunPrescription =
+    plan.pointRun ?? plan.longRun ?? plan.easyRun ?? null;
 
   return (
     <div className="mx-auto max-w-md px-4 pt-5 pb-36">
@@ -278,7 +314,7 @@ export function TodayView() {
         </div>
       </header>
 
-      {/* Week Strip */}
+      {/* Week Strip with Planned Slot Labels */}
       <div
         role="tablist"
         aria-label="주간 요일 선택"
@@ -287,6 +323,10 @@ export function TodayView() {
         {weekDays.map((day) => {
           const isSelected = day.date === selectedDate;
           const isToday = day.date === todayIso;
+          const shortSlotText = day.hasRestOverride
+            ? "쉼"
+            : ROUTINE_SLOT_LABELS[day.slot].shortLabel;
+
           return (
             <button
               key={day.date}
@@ -294,7 +334,7 @@ export function TodayView() {
               role="tab"
               aria-selected={isSelected}
               onClick={() => handleSelectDate(day.date)}
-              className={`flex min-h-[54px] flex-col items-center justify-center rounded-xl border text-xs transition-colors ${
+              className={`flex min-h-[64px] flex-col items-center justify-center rounded-xl border px-0.5 text-xs transition-colors ${
                 isSelected
                   ? "border-accent bg-accent text-accent-foreground"
                   : isToday
@@ -302,9 +342,12 @@ export function TodayView() {
                     : "border-border bg-surface text-muted"
               }`}
             >
-              <span className="text-[11px] opacity-80">{day.shortLabel}</span>
+              <span className="text-[10px] opacity-80">{day.shortLabel}</span>
               <span className="mt-0.5 font-mono text-sm font-semibold">
                 {day.dayNum}
+              </span>
+              <span className="mt-0.5 text-[10px] opacity-85">
+                {shortSlotText}
               </span>
               <span
                 aria-hidden="true"
@@ -313,7 +356,7 @@ export function TodayView() {
                     ? isSelected
                       ? "bg-accent-foreground"
                       : "bg-accent"
-                    : day.hasRestOverride
+                    : day.hasRestOverride || day.isOverridden
                       ? "bg-muted"
                       : "bg-transparent"
                 }`}
@@ -323,12 +366,17 @@ export function TodayView() {
         })}
       </div>
 
-      {/* Summary Banner */}
+      {/* Summary Banner + Daily Schedule Adjust / Swap Drawer */}
       <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-muted">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
               <span>{plan.weekdayLabel}</span>
+              {plan.isDateOverridden && !plan.isRestOverrideActive && (
+                <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                  일정 변경됨
+                </span>
+              )}
               {plan.estimatedDurationLabel && (
                 <>
                   <span>·</span>
@@ -351,23 +399,90 @@ export function TodayView() {
               {plan.subheadline}
             </p>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowScheduleEditor((v) => !v)}
+            className={`min-h-[44px] shrink-0 rounded-xl border px-3 text-xs font-medium transition-colors ${
+              showScheduleEditor
+                ? "border-accent bg-accent text-accent-foreground"
+                : "border-border bg-background text-foreground"
+            }`}
+          >
+            {showScheduleEditor ? "닫기" : "일정 변경"}
+          </button>
         </div>
 
-        {/* Heavy-Legs Shift Control on Tuesday / Wednesday */}
-        {(plan.dayOfWeek === 2 || plan.dayOfWeek === 3) &&
-          !plan.isRestOverrideActive && (
-            <div className="mt-3 border-t border-border pt-3">
-              <button
-                type="button"
-                onClick={() => toggleHeavyLegsShift(tuesdayOfSelectedWeek)}
-                className="min-h-[44px] w-full rounded-xl border border-border bg-surface-muted/70 px-3 text-xs font-medium text-foreground"
-              >
-                {isTuesdayShifted
-                  ? "화요일 원래 일정으로 되돌리기"
-                  : "월요일 하체 피로 · 포인트 러닝 수요일로 미루기"}
-              </button>
+        {showScheduleEditor && (
+          <div className="mt-3 space-y-3 border-t border-border pt-3 text-xs">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-foreground">
+                  이 날짜의 할 일 직접 선택
+                </span>
+                {plan.isDateOverridden && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      overrideRoutineForDate(selectedDate, null);
+                      setShowScheduleEditor(false);
+                    }}
+                    className="text-accent underline underline-offset-4"
+                  >
+                    기본 시간표({ROUTINE_SLOT_LABELS[plan.defaultSlot].shortLabel})로 복구
+                  </button>
+                )}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {ROUTINE_SLOT_KINDS.map((slotKey) => {
+                  const active =
+                    !plan.isRestOverrideActive && plan.activeSlot === slotKey;
+                  return (
+                    <button
+                      key={slotKey}
+                      type="button"
+                      onClick={() => {
+                        overrideRoutineForDate(selectedDate, slotKey);
+                        setShowScheduleEditor(false);
+                      }}
+                      className={`min-h-[40px] rounded-xl border px-3 font-medium ${
+                        active
+                          ? "border-accent bg-accent text-accent-foreground"
+                          : "border-border bg-background text-muted"
+                      }`}
+                    >
+                      {ROUTINE_SLOT_LABELS[slotKey].label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          )}
+
+            <div className="border-t border-border pt-2.5">
+              <span className="font-medium text-foreground">
+                이번 주 다른 요일과 맞바꾸기
+              </span>
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                {weekDays
+                  .filter((d) => d.date !== selectedDate)
+                  .map((other) => (
+                    <button
+                      key={other.date}
+                      type="button"
+                      onClick={() => {
+                        swapRoutineDates(selectedDate, other.date);
+                        setShowScheduleEditor(false);
+                      }}
+                      className="min-h-[40px] rounded-xl border border-border bg-background px-2 py-1 text-center font-medium text-foreground"
+                    >
+                      {other.shortLabel} {other.dayNum}일 ·{" "}
+                      {ROUTINE_SLOT_LABELS[other.slot].shortLabel}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 4–6 Week Max-Rep Test Reminder */}
@@ -396,9 +511,11 @@ export function TodayView() {
                 <input
                   type="number"
                   inputMode="numeric"
-                  min="1"
-                  max="50"
-                  value={pullupTestInput}
+                  min="0"
+                  max="60"
+                  value={
+                    pullupTestInput ?? String(upperGoals.pullupMax || 5)
+                  }
                   onChange={(e) => setPullupTestInput(e.target.value)}
                   className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-background px-3 font-mono text-sm"
                 />
@@ -408,9 +525,11 @@ export function TodayView() {
                 <input
                   type="number"
                   inputMode="numeric"
-                  min="1"
-                  max="100"
-                  value={pushupTestInput}
+                  min="0"
+                  max="150"
+                  value={
+                    pushupTestInput ?? String(upperGoals.pushupMax || 15)
+                  }
                   onChange={(e) => setPushupTestInput(e.target.value)}
                   className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-background px-3 font-mono text-sm"
                 />
@@ -471,7 +590,8 @@ export function TodayView() {
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs font-medium text-muted">
-                      {card.variationLabel} · {card.prescriptionLabel}
+                      {card.variationLabel} · {card.prescriptionLabel} · 휴식{" "}
+                      {card.defaultRestSec}초
                     </p>
                   </div>
                 </div>
@@ -543,49 +663,50 @@ export function TodayView() {
                   })}
                 </div>
 
-                {/* Final-Set 2-RIR Stepper for Pull-up & Push-up */}
-                {card.sets.some((s) => s.isMaxTwoRirSet) && (() => {
-                  const finalPlanned = card.sets[card.sets.length - 1];
-                  const fallback =
-                    finalPlanned.suggestedReps ??
-                    finalPlanned.targetReps ??
-                    8;
-                  const currentDraft =
-                    finalSetRepsDraft[card.exercise] ?? fallback;
+                {/* Final-Set 2-RIR Stepper */}
+                {card.sets.some((s) => s.isMaxTwoRirSet) &&
+                  (() => {
+                    const finalPlanned = card.sets[card.sets.length - 1];
+                    const fallback =
+                      finalPlanned.suggestedReps ??
+                      finalPlanned.targetReps ??
+                      8;
+                    const currentDraft =
+                      finalSetRepsDraft[card.exercise] ?? fallback;
 
-                  return (
-                    <div className="mt-2.5 flex items-center justify-between rounded-xl border border-border bg-surface-muted/50 px-3 py-1.5">
-                      <span className="text-xs text-muted">
-                        마지막 세트 횟수 (2개 여유 최대)
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          aria-label={`${card.label} 마지막 세트 1회 감소`}
-                          onClick={() =>
-                            adjustFinalSetDraft(card, fallback, -1)
-                          }
-                          className="min-h-[44px] min-w-[44px] rounded-xl border border-border bg-surface font-mono text-base font-semibold"
-                        >
-                          -
-                        </button>
-                        <span className="min-w-[44px] text-center font-mono text-sm font-semibold">
-                          {currentDraft}회
+                    return (
+                      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-border bg-surface-muted/50 px-3 py-1.5">
+                        <span className="text-xs text-muted">
+                          마지막 세트 횟수 (2개 여유 최대)
                         </span>
-                        <button
-                          type="button"
-                          aria-label={`${card.label} 마지막 세트 1회 증가`}
-                          onClick={() =>
-                            adjustFinalSetDraft(card, fallback, 1)
-                          }
-                          className="min-h-[44px] min-w-[44px] rounded-xl border border-border bg-surface font-mono text-base font-semibold"
-                        >
-                          +
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label={`${card.label} 마지막 세트 1회 감소`}
+                            onClick={() =>
+                              adjustFinalSetDraft(card, fallback, -1)
+                            }
+                            className="min-h-[44px] min-w-[44px] rounded-xl border border-border bg-surface font-mono text-base font-semibold"
+                          >
+                            -
+                          </button>
+                          <span className="min-w-[44px] text-center font-mono text-sm font-semibold">
+                            {currentDraft}회
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`${card.label} 마지막 세트 1회 증가`}
+                            onClick={() =>
+                              adjustFinalSetDraft(card, fallback, 1)
+                            }
+                            className="min-h-[44px] min-w-[44px] rounded-xl border border-border bg-surface font-mono text-base font-semibold"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })()}
+                    );
+                  })()}
 
                 {/* Form Check & Effort Row */}
                 {cardSets.length > 0 && (
@@ -718,8 +839,9 @@ export function TodayView() {
                   store.programState.upperBodyMode !== "maintenance" && (
                     <div className="mt-2 border-t border-border pt-2">
                       <p className="text-foreground">
-                        턱걸이 18회 · 팔굽혀펴기 35회 목표를 모두 달성했어요.
-                        상체를 유지 모드로 전환할까요?
+                        턱걸이 {strengthSummary.upperBodyGoals.pullupGoal}회 ·
+                        팔굽혀펴기 {strengthSummary.upperBodyGoals.pushupGoal}회
+                        목표를 모두 달성했어요. 상체를 유지 모드로 전환할까요?
                       </p>
                       <button
                         type="button"
@@ -747,23 +869,26 @@ export function TodayView() {
         </div>
       )}
 
-      {/* POINT RUN / LONG RUN VIEW */}
-      {(plan.kind === "point_run" || plan.kind === "long_run") && (
+      {/* POINT RUN / LONG RUN / EASY RUN VIEW */}
+      {(plan.kind === "point_run" ||
+        plan.kind === "long_run" ||
+        plan.kind === "easy_run") && (
         <div className="mt-4 space-y-3.5">
           <section className="rounded-2xl border border-border bg-surface p-4">
             <div className="flex items-center justify-between text-xs text-muted">
               <span>목표 페이스</span>
               <span className="font-mono font-semibold text-foreground">
-                {plan.pointRun?.targetPaceLabel ??
-                  plan.longRun?.targetPaceLabel}
+                {activeRunPrescription?.targetPaceLabel}
               </span>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              {plan.pointRun?.warmupCooldownNote ?? plan.longRun?.guidance}
+              {plan.pointRun?.warmupCooldownNote ??
+                plan.longRun?.guidance ??
+                plan.easyRun?.guidance}
             </p>
 
             <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
-              {Object.values(REFERENCE_PACE_ZONES).map((zone) => (
+              {Object.values(plan.paceZones).map((zone) => (
                 <div
                   key={zone.key}
                   className="rounded-xl bg-surface-muted/60 px-2 py-2"
@@ -799,15 +924,20 @@ export function TodayView() {
           )}
 
           <RunLogSheet
+            key={`${selectedDate}-${plan.kind}`}
             date={selectedDate}
             sessionType={plan.kind}
             defaultRunType={
-              plan.pointRun?.runType ?? plan.longRun?.runType ?? "easy"
+              plan.pointRun?.runType ??
+              plan.longRun?.runType ??
+              plan.easyRun?.runType ??
+              "easy"
             }
             defaultDistanceKm={
               plan.pointRun?.estimatedDistanceKm ??
               plan.longRun?.distanceKm ??
-              8
+              plan.easyRun?.distanceKm ??
+              6
             }
           />
         </div>
@@ -847,10 +977,14 @@ export function TodayView() {
 
           {showOptionalRunSheet && (
             <RunLogSheet
+              key={`${selectedDate}-optional-easy`}
               date={selectedDate}
               sessionType="easy_run"
               defaultRunType="easy"
-              defaultDistanceKm={6}
+              defaultDistanceKm={Math.max(
+                4,
+                Math.min(7, Math.round(prefs.goals.baseLongRunKm * 0.5)),
+              )}
             />
           )}
         </div>

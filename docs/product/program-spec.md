@@ -104,16 +104,13 @@ All stages require pressing lower back flat into the floor and exhaling without 
 
 ---
 
-## 5. Creator Initial Seed Data (Non-Medical Only)
+## 5. Onboarding & Creator Reference Preset (`ADR 0005`)
 
-Used by the first-run seed helper so the app starts populated:
-
-- **Initial Program State**:
+- **New Accounts (`v0.2.0+`)**: Do **not** auto-seed creator workouts or PRs. Instead, new users start clean (`createCleanProgramState()`) and complete a 1-minute Onboarding setup (`buildProgramFromOnboarding`) that:
+  1. Assigns their preferred `weeklySchedule` (`strength`, `point_run`, `long_run`, `easy_run`, `rest`) and active exercises.
+  2. Recommends entry variations from current pull-up/push-up capacity (including beginner stages: `negative` → `band_assisted` → `standard_low` → `standard` for pull-ups; `incline` → `knee` → `standard_low` → `standard` for push-ups; `assisted_split_squat`; `knee_side_plank_20s`).
+  3. Derives personalized Interval, Tempo, and Easy pace zones (`derivePaceZones`) and 8-week scaled long-run distances from `run5kTargetSec`, `run10kTargetSec`, and `baseLongRunKm`.
+- **Creator Reference Baseline** (preserved in `src/domain/seed.ts` for deterministic unit tests and existing creator account):
   - `run_cycle_week`: `1`, `next_point_type`: `interval`, `long_run_km`: `12`
   - `exercise_stages`: `pullup: standard`, `pushup: standard`, `split_squat: split_squat`, `leg_raise: bent_knee_3s`, `side_plank: standard_30s`
-- **Historical Running Logs & PRs**:
-  1. `2026-05-10` — `race_effort`, `10.0 km`, `49:32` (`4'58"/km`), avg HR `160`, cadence `191 spm`, 1-min HR drop `37` (`173→136`), 5km split `24:05`, RPE `10` (**10km PR**)
-  2. `2026-10-30` — `tempo`, `7.28 km`, `~34:50` (`4'47"/km`), cadence `187 spm`, 5km split `23:26` (**5km PR**)
-- **Baseline Max Reps (`2026-11`)**:
-  - `pullup_max_reps`: `14` (goal `18`)
-  - `pushup_max_reps`: `20` (goal `35`)
+  - Reference PRs: `10km 49:32` (`2026-05-10`), `5km 23:26` (`2026-10-30`), `pullup_max_reps: 14`, `pushup_max_reps: 20` (goals `18` / `35`).

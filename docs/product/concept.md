@@ -14,21 +14,24 @@ A calm, zero-friction mobile PWA built primarily for daily personal use: open th
 ## 3. Three-Tab Mobile UX
 
 ### Tab 1 — `오늘` (`/today`, default route)
-- **Today's Routine Card**: Automatically resolved from day-of-week + `program_states` + any active `rest_override`:
-  - **Strength Day (Mon / Thu)**: 5 exercise cards (`턱걸이`, `팔굽혀펴기`, `스플릿 스쿼트`, `레그레이즈`, `사이드 플랭크`).
-    - Tapping a set pill (`1세트 · 8`) marks it complete optimistically, starts the bottom **Rest Timer (`1:30`–`2:00`)**, and holds **Screen Wake Lock**.
-    - Final set of pull-ups and push-ups opens a quick `±` stepper seeded from the previous session ("2개 여유 남기고 최대").
-    - Side plank embeds a **30s countdown timer** right inside the card.
+- **First-Login 1-Minute Onboarding (`OnboardingCard`)**: New users select their preferred weekly routine days, current pull-up/push-up capacity & goals, active exercises, and 5km/10km running goals + starting long-run distance (`ADR 0005`), automatically setting entry variations and training pace zones without injecting another user's PRs.
+- **Today's Routine Card**: Resolved from personalized `weeklySchedule` + per-date `dateOverrides` + `program_states` + any active `rest_override`:
+  - **Strength Day**: Enabled bodyweight & core exercise cards (`턱걸이`, `팔굽혀펴기`, `스플릿 스쿼트`, `레그레이즈`, `사이드 플랭크`).
+    - Tapping a set pill marks it complete optimistically, starts the bottom **Rest Timer** (default 90–120s, customizable per exercise), and holds **Screen Wake Lock**.
+    - Final set of unassisted pull-ups and push-ups opens a quick `±` stepper seeded from the previous session ("2개 여유 남기고 최대").
+    - Side plank embeds a countdown timer right inside the card.
     - Leg raise includes a single-tap form check (`허리 뜸 / 첫 동작 떨림`) that prevents premature promotion or suggests stepping down.
-  - **Running Day (Tue Point / Sat Long)**: Displays today's target workout (e.g., `인터벌 1km × 5 @4'35` or `장거리 12km @5'45~6'15`). Completing opens a clean sheet for distance, time (auto-calculates pace), cadence, avg HR, 1-min HR recovery drop, optional 5km split, and short note.
-  - **Rest Day (Wed / Fri / Sun)**: Calm recovery state + optional `+ 편한 달리기 기록` / `+ 자율 운동 기록` action.
+  - **Running Day (`point_run` / `long_run` / `easy_run`)**: Displays today's target workout using pace zones derived from the user's 5km/10km goals. Completing opens a clean sheet for distance, time (auto-calculates pace), cadence, avg HR, 1-min HR recovery drop, optional 5km split, and short note.
+  - **Rest Day**: Calm recovery state + optional easy/free run logging.
+- **Daily Schedule Override & Weekday Swap (`일정 변경`)**: Directly switch today's planned slot (`근력` / `포인트` / `장거리` / `조깅` / `휴식`) or swap today with any other day in the current week in two taps.
 - **Neutral Rest Override (`오늘 쉬어가기`)**: One tap marks today as an intentional rest override (for checkups, travel, soreness) without breaking adherence logic or asking for medical details.
 - **Post-Session Feedback**: Shows session summary and, when promotion criteria are met, an inline prompt (`기준 달성 — 다음 세션부터 다음 단계로 올릴까요? [올리기 / 유지]`).
 
 ### Tab 2 — `단계` (`/program`)
-- **Variation Ladders**: Visualizes each exercise ladder (`split_squat`, `leg_raise` stages 1–6, `side_plank` stages 1–4) with current stage highlighted and pass criteria shown.
-- **Upper-Body Goal & Maintenance**: Tracks pull-up (`14 → 18`) and push-up (`20 → 35`) max capacity; once hit, toggles **유지 모드**.
-- **Running 8-Week Cycle Board**: Current week (`1`–`8`, highlighting Week 4 recovery and Week 8 race test), alternating interval/tempo indicator, and Saturday long-run distance progression (`12km → 16km`).
+- **Weekly Schedule Customizer**: Preset templates + tap-any-weekday slot assignment (`월`–`일`).
+- **Variation Ladders & Exercise Customizer**: Visualizes each exercise ladder (including beginner assisted stages) with per-exercise ON/OFF toggle and custom set, rep/hold, and rest-timer steppers.
+- **Upper-Body Goal & Maintenance**: Tracks pull-up and push-up max capacity against user-editable goals (default `18` / `35`); once hit, toggles **유지 모드**.
+- **Running 8-Week Cycle & Goal Board**: User-editable 5km/10km target times and Week 1 base long-run distance, derived Interval/Tempo/Easy pace zones, current week (`1`–`8`, highlighting Week 4 recovery and Week 8 race test), and alternating interval/tempo indicator.
 - **Max-Rep Test Reminder**: Tracks the 4–6 week re-test cycle for pull-ups and push-ups.
 
 ### Tab 3 — `기록` (`/history`)
@@ -43,7 +46,7 @@ A calm, zero-friction mobile PWA built primarily for daily personal use: open th
 
 All tables carry `user_id uuid not null references auth.users(id) on delete cascade` with strict `auth.uid() = user_id` RLS policies.
 
-- **`program_states`**: `user_id` (PK), `run_cycle_week` (`1..8`), `next_point_type` (`interval` | `tempo`), `long_run_km`, `exercise_stages` (JSONB mapping exercise key → variation key & consecutive fail count), `upper_body_mode` (`progressing` | `maintenance`), `last_max_test_date`, `updated_at`.
+- **`program_states`**: `user_id` (PK), `run_cycle_week` (`1..8`), `next_point_type` (`interval` | `tempo`), `long_run_km`, `exercise_stages` (JSONB mapping exercise key → variation key, fail count, enabled flag, and set/rep/hold/rest overrides), `preferences` (JSONB storing `weeklySchedule`, `dateOverrides`, and `goals`), `onboarding_completed` (boolean), `upper_body_mode` (`progressing` | `maintenance`), `last_max_test_date`, `updated_at`.
 - **`workout_sessions`**: `id` (UUID PK), `user_id`, `date` (`YYYY-MM-DD`), `session_type` (`strength` | `point_run` | `long_run` | `easy_run` | `max_test` | `rest_override`), `status` (`planned` | `in_progress` | `completed` | `rest_override` | `skipped`), `notes`, `completed_at`. Unique `(user_id, date, session_type)`.
 - **`workout_sets`**: `id` (UUID PK), `user_id`, `session_id`, `date`, `exercise`, `variation`, `set_no`, `reps`, `hold_sec`, `added_kg`, `rpe`, `form_issue` (boolean), `notes`.
 - **`running_logs`**: `id` (UUID PK), `user_id`, `session_id`, `date`, `run_type` (`easy` | `long` | `interval` | `tempo` | `race_effort`), `distance_km`, `duration_sec`, `pace_sec_km`, `avg_hr`, `max_hr`, `cadence_spm`, `hr_drop_1min`, `split_5k_sec`, `rpe`, `is_pr`, `notes`.

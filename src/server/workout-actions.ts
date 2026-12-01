@@ -3,14 +3,15 @@
 import {
   type ExerciseStagesMap,
   type PersonalRecord,
+  type ProgramPreferences,
   type ProgramState,
   type RunningLog,
   type WorkoutSession,
   type WorkoutSet,
-  createBaselinePersonalRecords,
-  createBaselineRunningLogs,
-  createInitialProgramState,
+  createCleanProgramState,
   exerciseStagesMapSchema,
+  programPreferencesSchema,
+  resolvePreferences,
 } from "@/domain";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -45,73 +46,9 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
 
   const uid = user.id;
 
-  // 1. Check program_states; bootstrap baseline seed on first login if absent.
-  const { data: existingState } = await supabase
-    .from("program_states")
-    .select("*")
-    .eq("user_id", uid)
-    .maybeSingle();
-
-  if (!existingState) {
-    const seedState = createInitialProgramState();
-    await supabase.from("program_states").upsert({
-      user_id: uid,
-      run_cycle_week: seedState.runCycleWeek,
-      next_point_type: seedState.nextPointType,
-      long_run_km: seedState.longRunKm,
-      exercise_stages: seedState.exerciseStages,
-      upper_body_mode: seedState.upperBodyMode,
-      last_max_test_date: seedState.lastMaxTestDate,
-    });
-
-    const { count: runCount } = await supabase
-      .from("running_logs")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", uid);
-
-    if ((runCount ?? 0) === 0) {
-      const seedRuns = createBaselineRunningLogs();
-      await supabase.from("running_logs").insert(
-        seedRuns.map((r) => ({
-          user_id: uid,
-          date: r.date,
-          run_type: r.runType,
-          distance_km: r.distanceKm,
-          duration_sec: r.durationSec,
-          pace_sec_km: r.paceSecKm,
-          avg_hr: r.avgHr,
-          max_hr: r.maxHr,
-          cadence_spm: r.cadenceSpm,
-          hr_drop_1min: r.hrDrop1Min,
-          split_5k_sec: r.split5kSec,
-          rpe: r.rpe,
-          is_pr: r.isPr,
-          notes: r.notes,
-        })),
-      );
-    }
-
-    const { count: prCount } = await supabase
-      .from("personal_records")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", uid);
-
-    if ((prCount ?? 0) === 0) {
-      const seedPrs = createBaselinePersonalRecords();
-      await supabase.from("personal_records").insert(
-        seedPrs.map((pr) => ({
-          user_id: uid,
-          metric: pr.metric,
-          value_num: pr.valueNum,
-          achieved_on: pr.achievedOn,
-          context_note: pr.contextNote,
-        })),
-      );
-    }
-  }
-
+  // Fetch all user rows in parallel; brand-new users start clean and enter 1-min onboarding (ADR 0005).
   const [stateRes, sessionsRes, setsRes, runsRes, prsRes] = await Promise.all([
-    supabase.from("program_states").select("*").eq("user_id", uid).single(),
+    supabase.from("program_states").select("*").eq("user_id", uid).maybeSingle(),
     supabase
       .from("workout_sessions")
       .select("*")
@@ -135,28 +72,50 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
       .order("achieved_on", { ascending: false }),
   ]);
 
-  const fallbackState = createInitialProgramState();
-  const parsedStages = exerciseStagesMapSchema.safeParse(
-    stateRes.data?.exercise_stages,
-  );
-  const exerciseStages: ExerciseStagesMap = parsedStages.success
-    ? parsedStages.data
-    : fallbackState.exerciseStages;
+  const cleanFallback = createCleanProgramState();
 
-  const programState: ProgramState = stateRes.data
-    ? {
-        runCycleWeek: Number(stateRes.data.run_cycle_week),
-        nextPointType:
-          stateRes.data.next_point_type === "tempo" ? "tempo" : "interval",
-        longRunKm: Number(stateRes.data.long_run_km),
-        exerciseStages,
-        upperBodyMode:
-          stateRes.data.upper_body_mode === "maintenance"
-            ? "maintenance"
-            : "progressing",
-        lastMaxTestDate: stateRes.data.last_max_test_date ?? null,
-      }
-    : fallbackState;
+  let programState: ProgramState;
+  if (!stateRes.data) {
+    programState = cleanFallback;
+  } else {
+    const parsedStages = exerciseStagesMapSchema.safeParse(
+      stateRes.data.exercise_stages,
+    );
+    const exerciseStages: ExerciseStagesMap = parsedStages.success
+      ? parsedStages.data
+      : cleanFallback.exerciseStages;
+
+    const rawPrefs = stateRes.data.preferences;
+    const parsedPrefs = programPreferencesSchema.safeParse(rawPrefs);
+    const preferences: ProgramPreferences = parsedPrefs.success
+      ? parsedPrefs.data
+      : resolvePreferences({
+          preferences:
+            rawPrefs && typeof rawPrefs === "object"
+              ? (rawPrefs as ProgramPreferences)
+              : undefined,
+        });
+
+    const onboardingCompleted =
+      typeof stateRes.data.onboarding_completed === "boolean"
+        ? stateRes.data.onboarding_completed
+        : true;
+
+    programState = {
+      runCycleWeek: Number(stateRes.data.run_cycle_week),
+      nextPointType:
+        stateRes.data.next_point_type === "tempo" ? "tempo" : "interval",
+      longRunKm: Number(stateRes.data.long_run_km),
+      exerciseStages,
+      upperBodyMode:
+        stateRes.data.upper_body_mode === "maintenance"
+          ? "maintenance"
+          : "progressing",
+      lastMaxTestDate: stateRes.data.last_max_test_date ?? null,
+      preferences,
+      onboardingCompleted,
+    };
+  }
 
   const sessions: WorkoutSession[] = (sessionsRes.data ?? []).map((row) => ({
     id: String(row.id),
@@ -237,6 +196,8 @@ export async function saveProgramStateCloudAction(
   } = await supabase.auth.getUser();
   if (!user) return;
 
+  const preferences = resolvePreferences(state);
+
   await supabase.from("program_states").upsert({
     user_id: user.id,
     run_cycle_week: state.runCycleWeek,
@@ -245,6 +206,8 @@ export async function saveProgramStateCloudAction(
     exercise_stages: state.exerciseStages,
     upper_body_mode: state.upperBodyMode,
     last_max_test_date: state.lastMaxTestDate,
+    preferences,
+    onboarding_completed: state.onboardingCompleted ?? true,
     updated_at: new Date().toISOString(),
   });
 }
@@ -440,7 +403,10 @@ export async function insertPersonalRecordsCloudAction(
   );
 }
 
-export async function deleteMyAccountCloudAction(): Promise<{ ok: boolean; error?: string }> {
+export async function deleteMyAccountCloudAction(): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
   if (!hasSupabaseEnv()) {
     return { ok: false, error: "클라우드 연결이 설정되지 않았어요." };
   }

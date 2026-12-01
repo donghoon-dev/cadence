@@ -2,6 +2,7 @@ import type {
   AnyVariationKey,
   ExerciseKey,
   ExerciseStageState,
+  ExerciseStagesMap,
   LegRaiseVariation,
   PullupVariation,
   PushupVariation,
@@ -32,6 +33,8 @@ export interface VariationSpec<V extends string = AnyVariationKey> {
   cue?: string;
   isPrimaryGoalStage?: boolean;
   isMaintenanceStage?: boolean;
+  /** Marks assisted / eccentric / incline stages so strict bodyweight max PRs ignore them. */
+  isAssistedBeginnerStage?: boolean;
 }
 
 export interface ExerciseDefinition<V extends string = AnyVariationKey> {
@@ -63,8 +66,53 @@ export const DEFAULT_REST_SEC_RANGE = [90, 120] as const;
 
 const PULLUP_LADDER: readonly VariationSpec<PullupVariation>[] = [
   {
-    key: "standard",
+    key: "negative",
     stageNumber: 1,
+    label: "네거티브 턱걸이 (5초 내려오기)",
+    shortLabel: "네거티브 턱걸이",
+    sets: 3,
+    targetReps: 5,
+    targetHoldSec: null,
+    unilateral: "bilateral",
+    finalSetRule: "fixed",
+    prescriptionSummary: "3 × 5 (5초 버티며 하강)",
+    promotionCriterion: "상단에서 5초에 걸쳐 흔들림 없이 내려오며 3 × 5 완수",
+    cue: "낮은 받침이나 점프로 올라간 뒤 광배근 힘으로 천천히 버티며 내려오세요.",
+    isAssistedBeginnerStage: true,
+  },
+  {
+    key: "band_assisted",
+    stageNumber: 2,
+    label: "밴드 보조 턱걸이 (또는 인버티드 로우)",
+    shortLabel: "밴드 보조 턱걸이",
+    sets: 3,
+    targetReps: 8,
+    targetHoldSec: null,
+    unilateral: "bilateral",
+    finalSetRule: "fixed",
+    prescriptionSummary: "3 × 8",
+    promotionCriterion: "반동 없이 쇄골 가까이 당겨 3 × 8 안정 완수",
+    cue: "어깨를 먼저 끌어내린 뒤 팔꿈치를 옆구리 쪽으로 당기세요.",
+    isAssistedBeginnerStage: true,
+  },
+  {
+    key: "standard_low",
+    stageNumber: 3,
+    label: "스트릭트 턱걸이 (기초 볼륨)",
+    shortLabel: "기초 턱걸이",
+    sets: 3,
+    targetReps: 4,
+    repProgressionSteps: [4, 5, 6],
+    targetHoldSec: null,
+    unilateral: "bilateral",
+    finalSetRule: "max_2_rir",
+    prescriptionSummary: "3 × 4 → 5 → 6 (막세트 2RIR)",
+    promotionCriterion: "3 × 4 → 5 → 6 순서로 완수 + 마지막 세트 8회 이상",
+    cue: "개수 욕심보다 반동 없는 정자세 가동 범위를 우선하세요.",
+  },
+  {
+    key: "standard",
+    stageNumber: 4,
     label: "스트릭트 턱걸이",
     shortLabel: "기본 턱걸이",
     sets: 3,
@@ -78,7 +126,7 @@ const PULLUP_LADDER: readonly VariationSpec<PullupVariation>[] = [
   },
   {
     key: "weighted_3_5kg",
-    stageNumber: 2,
+    stageNumber: 5,
     label: "중량 턱걸이 (3~5kg)",
     shortLabel: "중량 3~5kg",
     sets: 3,
@@ -92,7 +140,7 @@ const PULLUP_LADDER: readonly VariationSpec<PullupVariation>[] = [
   },
   {
     key: "l_sit",
-    stageNumber: 3,
+    stageNumber: 6,
     label: "엘싯 턱걸이",
     shortLabel: "엘싯 턱걸이",
     sets: 3,
@@ -101,12 +149,12 @@ const PULLUP_LADDER: readonly VariationSpec<PullupVariation>[] = [
     unilateral: "bilateral",
     finalSetRule: "max_2_rir",
     prescriptionSummary: "3 × 6 (3세트 2개 여유 최대)",
-    promotionCriterion: "다리 수평 유지하며 3 × 6 안정 완수 또는 최대 18회 달성",
+    promotionCriterion: "다리 수평 유지하며 3 × 6 안정 완수 또는 목표 횟수 달성",
     cue: "복부를 단단히 잠그고 다리가 흔들리지 않게 통제하세요.",
   },
   {
     key: "maintenance",
-    stageNumber: 4,
+    stageNumber: 7,
     label: "턱걸이 유지 모드",
     shortLabel: "유지 모드",
     sets: 3,
@@ -115,15 +163,60 @@ const PULLUP_LADDER: readonly VariationSpec<PullupVariation>[] = [
     unilateral: "bilateral",
     finalSetRule: "max_2_rir",
     prescriptionSummary: "3 × 8 (여유 있게 유지)",
-    promotionCriterion: "1세트 최대 18회 달성 후 상체 유지 루틴",
+    promotionCriterion: "상체 목표 달성 후 유지 루틴",
     isMaintenanceStage: true,
   },
 ];
 
 const PUSHUP_LADDER: readonly VariationSpec<PushupVariation>[] = [
   {
-    key: "standard",
+    key: "incline",
     stageNumber: 1,
+    label: "인클라인 팔굽혀펴기 (높은 지지대)",
+    shortLabel: "인클라인 푸시업",
+    sets: 3,
+    targetReps: 10,
+    targetHoldSec: null,
+    unilateral: "bilateral",
+    finalSetRule: "fixed",
+    prescriptionSummary: "3 × 10",
+    promotionCriterion: "고정된 벤치·테이블에 손을 짚고 몸통 일직선으로 3 × 10 완수",
+    cue: "허리가 처지지 않게 복부에 힘을 주고 가슴까지 깊게 내려가세요.",
+    isAssistedBeginnerStage: true,
+  },
+  {
+    key: "knee",
+    stageNumber: 2,
+    label: "무릎 팔굽혀펴기",
+    shortLabel: "무릎 푸시업",
+    sets: 3,
+    targetReps: 10,
+    targetHoldSec: null,
+    unilateral: "bilateral",
+    finalSetRule: "fixed",
+    prescriptionSummary: "3 × 10",
+    promotionCriterion: "어깨부터 무릎까지 일직선을 지키며 3 × 10 안정 완수",
+    cue: "엉덩이가 뒤로 빠지지 않게 골반을 앞으로 살짝 밀어 고정하세요.",
+    isAssistedBeginnerStage: true,
+  },
+  {
+    key: "standard_low",
+    stageNumber: 3,
+    label: "정자세 팔굽혀펴기 (기초 볼륨)",
+    shortLabel: "기초 팔굽혀펴기",
+    sets: 3,
+    targetReps: 8,
+    repProgressionSteps: [8, 10],
+    targetHoldSec: null,
+    unilateral: "bilateral",
+    finalSetRule: "max_2_rir",
+    prescriptionSummary: "3 × 8 → 10 (막세트 2RIR)",
+    promotionCriterion: "3 × 8 → 3 × 10 순서로 완수 + 마지막 세트 12회 이상",
+    cue: "속도를 일정하게 유지하며 바닥 가까이 내려갔다 밀어 올리세요.",
+  },
+  {
+    key: "standard",
+    stageNumber: 4,
     label: "정자세 팔굽혀펴기",
     shortLabel: "기본 팔굽혀펴기",
     sets: 3,
@@ -137,7 +230,7 @@ const PUSHUP_LADDER: readonly VariationSpec<PushupVariation>[] = [
   },
   {
     key: "decline",
-    stageNumber: 2,
+    stageNumber: 5,
     label: "디클라인 팔굽혀펴기",
     shortLabel: "디클라인",
     sets: 3,
@@ -151,7 +244,7 @@ const PUSHUP_LADDER: readonly VariationSpec<PushupVariation>[] = [
   },
   {
     key: "diamond",
-    stageNumber: 3,
+    stageNumber: 6,
     label: "다이아몬드 팔굽혀펴기",
     shortLabel: "다이아몬드",
     sets: 3,
@@ -165,7 +258,7 @@ const PUSHUP_LADDER: readonly VariationSpec<PushupVariation>[] = [
   },
   {
     key: "archer",
-    stageNumber: 4,
+    stageNumber: 7,
     label: "아처 팔굽혀펴기",
     shortLabel: "아처",
     sets: 3,
@@ -174,12 +267,12 @@ const PUSHUP_LADDER: readonly VariationSpec<PushupVariation>[] = [
     unilateral: "per_side",
     finalSetRule: "max_2_rir",
     prescriptionSummary: "3 × 8 / 쪽 (3세트 2개 여유 최대)",
-    promotionCriterion: "좌우 균형 있게 3 × 8 완수 또는 최대 35회 달성",
+    promotionCriterion: "좌우 균형 있게 3 × 8 완수 또는 목표 횟수 달성",
     cue: "반대쪽 팔을 곧게 펴 보조하며 한쪽 가슴과 팔에 체중을 실으세요.",
   },
   {
     key: "maintenance",
-    stageNumber: 5,
+    stageNumber: 8,
     label: "팔굽혀펴기 유지 모드",
     shortLabel: "유지 모드",
     sets: 3,
@@ -188,15 +281,30 @@ const PUSHUP_LADDER: readonly VariationSpec<PushupVariation>[] = [
     unilateral: "bilateral",
     finalSetRule: "max_2_rir",
     prescriptionSummary: "3 × 12 (여유 있게 유지)",
-    promotionCriterion: "1세트 최대 35회 달성 후 상체 유지 루틴",
+    promotionCriterion: "상체 목표 달성 후 유지 루틴",
     isMaintenanceStage: true,
   },
 ];
 
 const SPLIT_SQUAT_LADDER: readonly VariationSpec<SplitSquatVariation>[] = [
   {
-    key: "split_squat",
+    key: "assisted_split_squat",
     stageNumber: 1,
+    label: "보조 스플릿 스쿼트 (벽·지지대 가볍게 손 짚기)",
+    shortLabel: "보조 스플릿 스쿼트",
+    sets: 3,
+    targetReps: 8,
+    targetHoldSec: null,
+    unilateral: "per_leg",
+    finalSetRule: "fixed",
+    prescriptionSummary: "3 × 8 / 다리",
+    promotionCriterion: "균형 보조만으로 무릎 흔들림 없이 좌우 3 × 8 완수",
+    cue: "벽이나 고정 기둥에 손끝만 가볍게 대고 하체 힘으로 일어서세요.",
+    isAssistedBeginnerStage: true,
+  },
+  {
+    key: "split_squat",
+    stageNumber: 2,
     label: "스플릿 스쿼트 (뒷발 바닥)",
     shortLabel: "스플릿 스쿼트",
     sets: 3,
@@ -210,7 +318,7 @@ const SPLIT_SQUAT_LADDER: readonly VariationSpec<SplitSquatVariation>[] = [
   },
   {
     key: "bulgarian",
-    stageNumber: 2,
+    stageNumber: 3,
     label: "불가리안 스플릿 스쿼트 (고정 지지대)",
     shortLabel: "불가리안 스플릿",
     sets: 3,
@@ -225,7 +333,7 @@ const SPLIT_SQUAT_LADDER: readonly VariationSpec<SplitSquatVariation>[] = [
   },
   {
     key: "bulgarian_weighted",
-    stageNumber: 3,
+    stageNumber: 4,
     label: "중량 불가리안 스플릿 스쿼트 (배낭)",
     shortLabel: "중량 불가리안",
     sets: 3,
@@ -329,8 +437,24 @@ const LEG_RAISE_LADDER: readonly VariationSpec<LegRaiseVariation>[] = [
 
 const SIDE_PLANK_LADDER: readonly VariationSpec<SidePlankVariation>[] = [
   {
-    key: "standard_30s",
+    key: "knee_side_plank_20s",
     stageNumber: 1,
+    label: "무릎 사이드 플랭크 (20초)",
+    shortLabel: "무릎 플랭크 20초",
+    sets: 2,
+    setProgressionSteps: [2, 3],
+    targetReps: null,
+    targetHoldSec: 20,
+    unilateral: "per_side",
+    finalSetRule: "fixed",
+    prescriptionSummary: "2 × 20초 → 3 × 20초 / 쪽",
+    promotionCriterion: "무릎을 접어 지지한 채 좌우 골반 처짐 없이 2세트 → 3세트 20초 유지",
+    cue: "어깨 아래 팔꿈치를 두고 옆구리를 바닥에서 가볍게 들어 올리세요.",
+    isAssistedBeginnerStage: true,
+  },
+  {
+    key: "standard_30s",
+    stageNumber: 2,
     label: "사이드 플랭크 (30초)",
     shortLabel: "사이드 플랭크 30초",
     sets: 2,
@@ -345,7 +469,7 @@ const SIDE_PLANK_LADDER: readonly VariationSpec<SidePlankVariation>[] = [
   },
   {
     key: "standard_45s",
-    stageNumber: 2,
+    stageNumber: 3,
     label: "사이드 플랭크 (45초)",
     shortLabel: "사이드 플랭크 45초",
     sets: 3,
@@ -359,7 +483,7 @@ const SIDE_PLANK_LADDER: readonly VariationSpec<SidePlankVariation>[] = [
   },
   {
     key: "top_leg_raise_30s",
-    stageNumber: 3,
+    stageNumber: 4,
     label: "사이드 플랭크 + 위쪽 다리 들기",
     shortLabel: "다리 들기 30초",
     sets: 3,
@@ -373,7 +497,7 @@ const SIDE_PLANK_LADDER: readonly VariationSpec<SidePlankVariation>[] = [
   },
   {
     key: "copenhagen_20s",
-    stageNumber: 4,
+    stageNumber: 5,
     label: "코펜하겐 플랭크 (20초)",
     shortLabel: "코펜하겐 20초",
     sets: 3,
@@ -475,11 +599,17 @@ export function getVariationSpec(
   );
 }
 
+export function isExerciseEnabled(stageState: ExerciseStageState): boolean {
+  return stageState.enabled !== false;
+}
+
 export interface EffectivePrescription {
   variation: VariationSpec;
+  enabled: boolean;
   sets: number;
   targetReps: number | null;
   targetHoldSec: number | null;
+  restSec: number;
   displayLabel: string;
 }
 
@@ -487,13 +617,19 @@ export function resolveEffectivePrescription(
   exercise: ExerciseKey,
   stageState: ExerciseStageState,
 ): EffectivePrescription {
+  const def = EXERCISE_CATALOG[exercise];
   const variation = getVariationSpec(exercise, stageState.variation);
+  const enabled = isExerciseEnabled(stageState);
   const sets = stageState.setsOverride ?? variation.sets;
   const targetReps =
     variation.targetReps !== null
       ? (stageState.repsOverride ?? variation.targetReps)
       : null;
-  const targetHoldSec = variation.targetHoldSec;
+  const targetHoldSec =
+    variation.targetHoldSec !== null
+      ? (stageState.holdSecOverride ?? variation.targetHoldSec)
+      : null;
+  const restSec = stageState.restSecOverride ?? def.defaultRestSec;
 
   const unitSuffix =
     variation.unilateral === "per_leg"
@@ -513,11 +649,81 @@ export function resolveEffectivePrescription(
 
   return {
     variation,
+    enabled,
     sets,
     targetReps,
     targetHoldSec,
+    restSec,
     displayLabel,
   };
+}
+
+/**
+ * Recommends starting variation stages from current max reps & enabled exercise map during onboarding.
+ */
+export function recommendInitialExerciseStages(input: {
+  pullupMaxReps: number;
+  pushupMaxReps: number;
+  enabledExercises?: Partial<Record<ExerciseKey, boolean>>;
+}): ExerciseStagesMap {
+  const { pullupMaxReps, pushupMaxReps, enabledExercises } = input;
+
+  let pullupStage: ExerciseStageState;
+  if (pullupMaxReps <= 1) {
+    pullupStage = { variation: "negative", consecutiveFails: 0 };
+  } else if (pullupMaxReps <= 4) {
+    pullupStage = { variation: "band_assisted", consecutiveFails: 0 };
+  } else if (pullupMaxReps <= 7) {
+    pullupStage = { variation: "standard_low", consecutiveFails: 0 };
+  } else if (pullupMaxReps <= 10) {
+    pullupStage = {
+      variation: "standard_low",
+      consecutiveFails: 0,
+      repsOverride: 5,
+    };
+  } else {
+    pullupStage = { variation: "standard", consecutiveFails: 0 };
+  }
+
+  let pushupStage: ExerciseStageState;
+  if (pushupMaxReps <= 5) {
+    pushupStage = { variation: "incline", consecutiveFails: 0 };
+  } else if (pushupMaxReps <= 11) {
+    pushupStage = { variation: "knee", consecutiveFails: 0 };
+  } else if (pushupMaxReps <= 17) {
+    pushupStage = { variation: "standard_low", consecutiveFails: 0 };
+  } else {
+    pushupStage = { variation: "standard", consecutiveFails: 0 };
+  }
+
+  const isBeginnerOverall = pullupMaxReps <= 2 && pushupMaxReps <= 10;
+
+  const stages: ExerciseStagesMap = {
+    pullup: pullupStage,
+    pushup: pushupStage,
+    split_squat: {
+      variation: isBeginnerOverall ? "assisted_split_squat" : "split_squat",
+      consecutiveFails: 0,
+    },
+    leg_raise: {
+      variation: isBeginnerOverall ? "reverse_crunch" : "bent_knee_3s",
+      consecutiveFails: 0,
+    },
+    side_plank: {
+      variation: isBeginnerOverall ? "knee_side_plank_20s" : "standard_30s",
+      consecutiveFails: 0,
+    },
+  };
+
+  if (enabledExercises) {
+    for (const key of STRENGTH_EXERCISE_ORDER) {
+      if (enabledExercises[key] === false) {
+        stages[key] = { ...stages[key], enabled: false };
+      }
+    }
+  }
+
+  return stages;
 }
 
 /**

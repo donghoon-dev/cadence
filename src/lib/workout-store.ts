@@ -4,27 +4,36 @@ import { useSyncExternalStore } from "react";
 import {
   type ExerciseKey,
   type ExerciseStageState,
+  type OnboardingSetupInput,
   type PersonalRecord,
   type PrCandidate,
   type ProgramState,
+  type RoutineSlotKind,
   type RunType,
   type RunningLog,
   type UpperBodyGoalStatus,
+  type UserGoals,
+  type WeeklyScheduleMap,
   type WeeklyVolumeGuardrail,
   type WorkoutSession,
   type WorkoutSet,
+  STRENGTH_EXERCISE_ORDER,
   addCalendarDays,
   advanceRunningWeek,
+  applySingleDateSlotOverride,
+  buildProgramFromOnboarding,
   calculatePaceSecPerKm,
-  createBaselinePersonalRecords,
-  createBaselineRunningLogs,
-  createInitialProgramState,
+  createCleanProgramState,
   detectRunningPrs,
   detectStrengthPrs,
   evaluateUpperBodyGoals,
   evaluateWeeklyVolumeGuardrail,
   getDayOfWeekIndex,
+  getDefaultLongRunKmForWeek,
+  isExerciseEnabled,
+  resolvePreferences,
   sumWeeklyRunningKm,
+  swapDateSlots,
   togglePointRunType,
   transitionUpperBodyToMaintenance,
 } from "@/domain";
@@ -39,12 +48,13 @@ import {
   upsertStrengthSetCloudAction,
 } from "@/server/workout-actions";
 
-const STORAGE_KEY = "cadence:store:v1";
+const STORAGE_KEY = "cadence:store:v2";
 
 export interface CloudAccountStatus {
   configured: boolean;
   signedIn: boolean;
   email: string | null;
+  hydrated: boolean;
 }
 
 export interface CadenceStoreSnapshot {
@@ -61,14 +71,15 @@ const DEFAULT_ACCOUNT: CloudAccountStatus = {
   configured: false,
   signedIn: false,
   email: null,
+  hydrated: false,
 };
 
 const DEFAULT_SNAPSHOT: CadenceStoreSnapshot = {
-  programState: createInitialProgramState(),
+  programState: createCleanProgramState(),
   sessions: [],
   sets: [],
-  runningLogs: createBaselineRunningLogs(),
-  personalRecords: createBaselinePersonalRecords(),
+  runningLogs: [],
+  personalRecords: [],
   shiftedTuesdays: [],
   account: DEFAULT_ACCOUNT,
 };
@@ -91,14 +102,13 @@ function readSnapshot(): CadenceStoreSnapshot {
     }
     const parsed = JSON.parse(raw) as Partial<CadenceStoreSnapshot>;
     memorySnapshot = {
-      programState: parsed.programState ?? createInitialProgramState(),
+      programState: parsed.programState ?? createCleanProgramState(),
       sessions: parsed.sessions ?? [],
       sets: parsed.sets ?? [],
-      runningLogs: parsed.runningLogs ?? createBaselineRunningLogs(),
-      personalRecords:
-        parsed.personalRecords ?? createBaselinePersonalRecords(),
+      runningLogs: parsed.runningLogs ?? [],
+      personalRecords: parsed.personalRecords ?? [],
       shiftedTuesdays: parsed.shiftedTuesdays ?? [],
-      account: parsed.account ?? DEFAULT_ACCOUNT,
+      account: DEFAULT_ACCOUNT,
     };
     return memorySnapshot;
   } catch {
@@ -173,6 +183,215 @@ export function getMondayOfIsoWeek(isoDate: string): string {
   return addCalendarDays(isoDate, deltaToMonday);
 }
 
+export function completeOnboardingSetup(input: OnboardingSetupInput): void {
+  const curr = readSnapshot();
+  const { programState, initialRecords } = buildProgramFromOnboarding(input);
+
+  const appendedRecords: PersonalRecord[] = initialRecords.map((r) => ({
+    id: makeId("pr"),
+    ...r,
+  }));
+
+  writeSnapshot({
+    ...curr,
+    programState,
+    personalRecords: [...curr.personalRecords, ...appendedRecords],
+  });
+
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(programState);
+    if (appendedRecords.length > 0) {
+      void insertPersonalRecordsCloudAction(appendedRecords);
+    }
+  }
+}
+
+export function skipOnboardingWithDefaults(): void {
+  const curr = readSnapshot();
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    onboardingCompleted: true,
+  };
+  writeSnapshot({
+    ...curr,
+    programState: nextProgramState,
+  });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
+}
+
+export function updateWeeklySchedule(nextSchedule: WeeklyScheduleMap): void {
+  const curr = readSnapshot();
+  const prefs = resolvePreferences(curr.programState);
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    preferences: {
+      ...prefs,
+      weeklySchedule: { ...nextSchedule },
+    },
+    onboardingCompleted: true,
+  };
+  writeSnapshot({
+    ...curr,
+    programState: nextProgramState,
+  });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
+}
+
+export function overrideRoutineForDate(
+  dateIso: string,
+  nextSlot: RoutineSlotKind | null,
+): void {
+  const curr = readSnapshot();
+  const prefs = resolvePreferences(curr.programState);
+  const nextPrefs = applySingleDateSlotOverride(prefs, dateIso, nextSlot);
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    preferences: nextPrefs,
+  };
+  // Also clear rest_override session if user explicitly picks an active workout slot
+  let nextSessions = curr.sessions;
+  if (nextSlot !== null) {
+    const hadRestOverride = curr.sessions.some(
+      (s) => s.date === dateIso && s.sessionType === "rest_override",
+    );
+    if (hadRestOverride) {
+      nextSessions = curr.sessions.filter(
+        (s) => !(s.date === dateIso && s.sessionType === "rest_override"),
+      );
+      if (curr.account.signedIn) {
+        void deleteSessionCloudAction(dateIso, "rest_override");
+      }
+    }
+  }
+
+  writeSnapshot({
+    ...curr,
+    programState: nextProgramState,
+    sessions: nextSessions,
+  });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
+}
+
+export function swapRoutineDates(dateA: string, dateB: string): void {
+  const curr = readSnapshot();
+  const prefs = resolvePreferences(curr.programState);
+  const nextPrefs = swapDateSlots(prefs, dateA, dateB);
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    preferences: nextPrefs,
+  };
+  writeSnapshot({
+    ...curr,
+    programState: nextProgramState,
+  });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
+}
+
+export function updateUserGoals(goalPatch: Partial<UserGoals>): void {
+  const curr = readSnapshot();
+  const prefs = resolvePreferences(curr.programState);
+  const nextGoals: UserGoals = {
+    ...prefs.goals,
+    ...goalPatch,
+  };
+  const nextLongRunKm =
+    goalPatch.baseLongRunKm !== undefined
+      ? getDefaultLongRunKmForWeek(
+          curr.programState.runCycleWeek,
+          nextGoals.baseLongRunKm,
+        )
+      : curr.programState.longRunKm;
+
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    longRunKm: nextLongRunKm,
+    preferences: {
+      ...prefs,
+      goals: nextGoals,
+    },
+    onboardingCompleted: true,
+  };
+  writeSnapshot({
+    ...curr,
+    programState: nextProgramState,
+  });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
+}
+
+export function updateExerciseCustomization(
+  exercise: ExerciseKey,
+  patch: {
+    enabled?: boolean;
+    setsOverride?: number | undefined;
+    repsOverride?: number | undefined;
+    holdSecOverride?: number | undefined;
+    restSecOverride?: number | undefined;
+  },
+): void {
+  const curr = readSnapshot();
+  const currentStage = curr.programState.exerciseStages[exercise];
+
+  // Prevent disabling every exercise at once so strength days always have >= 1 exercise
+  if (patch.enabled === false) {
+    const enabledCount = STRENGTH_EXERCISE_ORDER.filter((key) =>
+      isExerciseEnabled(curr.programState.exerciseStages[key]),
+    ).length;
+    if (enabledCount <= 1 && isExerciseEnabled(currentStage)) {
+      return;
+    }
+  }
+
+  const nextStage: ExerciseStageState = { ...currentStage };
+  if ("enabled" in patch) {
+    if (patch.enabled === undefined || patch.enabled === true) {
+      delete nextStage.enabled;
+    } else {
+      nextStage.enabled = false;
+    }
+  }
+  if ("setsOverride" in patch) {
+    if (patch.setsOverride === undefined) delete nextStage.setsOverride;
+    else nextStage.setsOverride = patch.setsOverride;
+  }
+  if ("repsOverride" in patch) {
+    if (patch.repsOverride === undefined) delete nextStage.repsOverride;
+    else nextStage.repsOverride = patch.repsOverride;
+  }
+  if ("holdSecOverride" in patch) {
+    if (patch.holdSecOverride === undefined) delete nextStage.holdSecOverride;
+    else nextStage.holdSecOverride = patch.holdSecOverride;
+  }
+  if ("restSecOverride" in patch) {
+    if (patch.restSecOverride === undefined) delete nextStage.restSecOverride;
+    else nextStage.restSecOverride = patch.restSecOverride;
+  }
+
+  const nextProgramState: ProgramState = {
+    ...curr.programState,
+    exerciseStages: {
+      ...curr.programState.exerciseStages,
+      [exercise]: nextStage,
+    },
+  };
+  writeSnapshot({
+    ...curr,
+    programState: nextProgramState,
+  });
+  if (curr.account.signedIn) {
+    void saveProgramStateCloudAction(nextProgramState);
+  }
+}
+
 export function toggleRestOverrideForDate(dateIso: string): boolean {
   const curr = readSnapshot();
   const existing = curr.sessions.find(
@@ -209,59 +428,6 @@ export function toggleRestOverrideForDate(dateIso: string): boolean {
       status: "rest_override",
       notes: null,
       completedAt,
-    });
-  }
-  return true;
-}
-
-export function toggleHeavyLegsShift(tuesdayIso: string): boolean {
-  const curr = readSnapshot();
-  const isShifted = curr.shiftedTuesdays.includes(tuesdayIso);
-  if (isShifted) {
-    writeSnapshot({
-      ...curr,
-      shiftedTuesdays: curr.shiftedTuesdays.filter((d) => d !== tuesdayIso),
-      sessions: curr.sessions.filter(
-        (s) =>
-          !(
-            s.date === tuesdayIso &&
-            s.sessionType === "point_run" &&
-            s.status === "skipped"
-          ),
-      ),
-    });
-    if (curr.account.signedIn) {
-      void deleteSessionCloudAction(tuesdayIso, "point_run");
-    }
-    return false;
-  }
-
-  const skippedSession: WorkoutSession = {
-    id: makeId("session"),
-    date: tuesdayIso,
-    sessionType: "point_run",
-    status: "skipped",
-    notes: "하체 피로 고려 수요일 이동",
-    completedAt: null,
-  };
-
-  writeSnapshot({
-    ...curr,
-    shiftedTuesdays: [...curr.shiftedTuesdays, tuesdayIso],
-    sessions: [
-      ...curr.sessions.filter(
-        (s) => !(s.date === tuesdayIso && s.sessionType === "point_run"),
-      ),
-      skippedSession,
-    ],
-  });
-  if (curr.account.signedIn) {
-    void upsertSessionCloudAction({
-      date: tuesdayIso,
-      sessionType: "point_run",
-      status: "skipped",
-      notes: skippedSession.notes,
-      completedAt: null,
     });
   }
   return true;
@@ -402,11 +568,22 @@ export function setExerciseStage(
   nextStage: ExerciseStageState,
 ): void {
   const curr = readSnapshot();
+  const prevStage = curr.programState.exerciseStages[exercise];
+  const mergedStage: ExerciseStageState = {
+    ...nextStage,
+    ...(prevStage.enabled !== undefined && nextStage.enabled === undefined
+      ? { enabled: prevStage.enabled }
+      : {}),
+    ...(prevStage.restSecOverride !== undefined &&
+    nextStage.restSecOverride === undefined
+      ? { restSecOverride: prevStage.restSecOverride }
+      : {}),
+  };
   const nextProgramState: ProgramState = {
     ...curr.programState,
     exerciseStages: {
       ...curr.programState.exerciseStages,
-      [exercise]: nextStage,
+      [exercise]: mergedStage,
     },
   };
   writeSnapshot({
@@ -429,8 +606,9 @@ export function completeStrengthSessionForDate(
   notes?: string,
 ): CompleteStrengthResult {
   const curr = readSnapshot();
+  const goals = resolvePreferences(curr.programState).goals;
   const todaysSets = curr.sets.filter((s) => s.date === date);
-  const newPrs = detectStrengthPrs(todaysSets, curr.personalRecords);
+  const newPrs = detectStrengthPrs(todaysSets, curr.personalRecords, goals);
 
   const appendedRecords: PersonalRecord[] = newPrs.map((pr) => ({
     id: makeId("pr"),
@@ -441,7 +619,7 @@ export function completeStrengthSessionForDate(
   }));
 
   const mergedRecords = [...curr.personalRecords, ...appendedRecords];
-  const upperBodyGoals = evaluateUpperBodyGoals(mergedRecords);
+  const upperBodyGoals = evaluateUpperBodyGoals(mergedRecords, goals);
   const completedAt = new Date().toISOString();
 
   const existingSession = curr.sessions.find(
@@ -523,6 +701,7 @@ export interface RecordRunResult {
 
 export function recordRunningLogEntry(input: RecordRunInput): RecordRunResult {
   const curr = readSnapshot();
+  const goals = resolvePreferences(curr.programState).goals;
   const sessionId = makeId("session");
 
   const newPrs = detectRunningPrs(
@@ -534,6 +713,7 @@ export function recordRunningLogEntry(input: RecordRunInput): RecordRunResult {
       split5kSec: input.split5kSec,
     },
     curr.personalRecords,
+    goals,
   );
 
   const log: RunningLog = {
@@ -650,6 +830,7 @@ export function recordMaxRepTestResult(
   pushupMax: number,
 ): PrCandidate[] {
   const curr = readSnapshot();
+  const goals = resolvePreferences(curr.programState).goals;
   const syntheticSets = [
     {
       date: dateIso,
@@ -669,7 +850,7 @@ export function recordMaxRepTestResult(
     },
   ];
 
-  const newPrs = detectStrengthPrs(syntheticSets, curr.personalRecords);
+  const newPrs = detectStrengthPrs(syntheticSets, curr.personalRecords, goals);
   const appendedRecords: PersonalRecord[] = newPrs.map((pr) => ({
     id: makeId("pr"),
     metric: pr.metric,

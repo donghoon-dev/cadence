@@ -10,6 +10,7 @@ import type {
   ExerciseStageState,
   PersonalRecord,
   ProgramState,
+  UserGoals,
   WorkoutSet,
 } from "./types";
 
@@ -38,14 +39,26 @@ export type SetLogInput = Pick<
   "setNo" | "reps" | "holdSec" | "rpe" | "formIssue"
 >;
 
+function preservePersistentPrefs(
+  source: ExerciseStageState,
+  target: ExerciseStageState,
+): ExerciseStageState {
+  return {
+    ...target,
+    ...(source.enabled !== undefined ? { enabled: source.enabled } : {}),
+    ...(source.restSecOverride !== undefined
+      ? { restSecOverride: source.restSecOverride }
+      : {}),
+  };
+}
+
 /**
  * Evaluates a single exercise's logged sets against its active prescription
- * following ADR 0002 & `docs/product/program-spec.md`:
+ * following ADR 0002 & ADR 0005:
  * - Form issue (`formIssue === true`) -> immediate step-down recommendation (`demote_variation`).
  * - Failing target sets 2 sessions in a row (`consecutiveFails >= 2`) -> step down 1 stage.
  * - Barely completed (`RPE >= 9`) -> hold current stage (`consecutiveFails = 0`).
- * - Smooth completion with 2-RIR headroom -> step up internal prescription (e.g. Bulgarian 8->10->12,
- *   side plank 2->3 sets) or promote to the next variation ladder stage.
+ * - Smooth completion with 2-RIR headroom -> step up internal prescription or promote variation.
  */
 export function evaluateExerciseSession(
   exercise: ExerciseKey,
@@ -81,10 +94,10 @@ export function evaluateExerciseSession(
   if (hasFormIssue) {
     const prevVar = getPreviousProgressionVariation(exercise, variation.key);
     if (prevVar) {
-      const demoted: ExerciseStageState = {
+      const demoted = preservePersistentPrefs(stageState, {
         variation: prevVar.key,
         consecutiveFails: 0,
-      };
+      });
       return {
         exercise,
         currentStage: stageState,
@@ -100,12 +113,19 @@ export function evaluateExerciseSession(
       currentStage: stageState,
       action: "hold",
       requiresConfirmation: false,
-      autoNextStage: {
+      autoNextStage: preservePersistentPrefs(stageState, {
         variation: variation.key,
         consecutiveFails: stageState.consecutiveFails,
-        setsOverride: stageState.setsOverride,
-        repsOverride: stageState.repsOverride,
-      },
+        ...(stageState.setsOverride !== undefined
+          ? { setsOverride: stageState.setsOverride }
+          : {}),
+        ...(stageState.repsOverride !== undefined
+          ? { repsOverride: stageState.repsOverride }
+          : {}),
+        ...(stageState.holdSecOverride !== undefined
+          ? { holdSecOverride: stageState.holdSecOverride }
+          : {}),
+      }),
       promotedStage: null,
       reason: "허리 밀착과 천천히 내리기에 집중하며 현재 1단계를 유지해요.",
     };
@@ -131,10 +151,10 @@ export function evaluateExerciseSession(
     if (nextFailCount >= 2) {
       const prevVar = getPreviousProgressionVariation(exercise, variation.key);
       if (prevVar) {
-        const demoted: ExerciseStageState = {
+        const demoted = preservePersistentPrefs(stageState, {
           variation: prevVar.key,
           consecutiveFails: 0,
-        };
+        });
         return {
           exercise,
           currentStage: stageState,
@@ -165,8 +185,8 @@ export function evaluateExerciseSession(
     };
   }
 
-  // Target sets completed cleanly -> reset consecutive failure counter.
-  const cleanCurrentStage: ExerciseStageState = {
+  // Target sets completed cleanly -> reset consecutive failure counter while preserving overrides.
+  const cleanCurrentStage = preservePersistentPrefs(stageState, {
     variation: stageState.variation,
     consecutiveFails: 0,
     ...(stageState.setsOverride !== undefined
@@ -175,7 +195,10 @@ export function evaluateExerciseSession(
     ...(stageState.repsOverride !== undefined
       ? { repsOverride: stageState.repsOverride }
       : {}),
-  };
+    ...(stageState.holdSecOverride !== undefined
+      ? { holdSecOverride: stageState.holdSecOverride }
+      : {}),
+  });
 
   if (isMaintenance) {
     return {
@@ -206,7 +229,7 @@ export function evaluateExerciseSession(
     };
   }
 
-  // 4. For 2-RIR final-set exercises (pull-up & push-up), check final set headroom (`target + 2`).
+  // 4. For 2-RIR final-set exercises, check final set headroom (`target + 2`).
   if (variation.finalSetRule === "max_2_rir" && targetReps !== null) {
     const finalSet = workingSets[workingSets.length - 1];
     const finalReps = finalSet?.reps ?? 0;
@@ -229,11 +252,11 @@ export function evaluateExerciseSession(
     const stepIdx = variation.setProgressionSteps.indexOf(requiredSets);
     if (stepIdx !== -1 && stepIdx < variation.setProgressionSteps.length - 1) {
       const nextSets = variation.setProgressionSteps[stepIdx + 1];
-      const nextSubStage: ExerciseStageState = {
+      const nextSubStage = preservePersistentPrefs(stageState, {
         variation: variation.key,
         consecutiveFails: 0,
         setsOverride: nextSets,
-      };
+      });
       return {
         exercise,
         currentStage: stageState,
@@ -254,11 +277,11 @@ export function evaluateExerciseSession(
     const stepIdx = variation.repProgressionSteps.indexOf(targetReps);
     if (stepIdx !== -1 && stepIdx < variation.repProgressionSteps.length - 1) {
       const nextReps = variation.repProgressionSteps[stepIdx + 1];
-      const nextSubStage: ExerciseStageState = {
+      const nextSubStage = preservePersistentPrefs(stageState, {
         variation: variation.key,
         consecutiveFails: 0,
         repsOverride: nextReps,
-      };
+      });
       return {
         exercise,
         currentStage: stageState,
@@ -266,7 +289,7 @@ export function evaluateExerciseSession(
         requiresConfirmation: true,
         autoNextStage: cleanCurrentStage,
         promotedStage: nextSubStage,
-        reason: `기준 달성 — 다음 세션부터 3 × ${nextReps}회로 올릴까요?`,
+        reason: `기준 달성 — 다음 세션부터 ${requiredSets} × ${nextReps}회로 올릴까요?`,
       };
     }
   }
@@ -285,10 +308,10 @@ export function evaluateExerciseSession(
     };
   }
 
-  const promotedStage: ExerciseStageState = {
+  const promotedStage = preservePersistentPrefs(stageState, {
     variation: nextVar.key,
     consecutiveFails: 0,
-  };
+  });
 
   return {
     exercise,
@@ -326,7 +349,11 @@ export interface UpperBodyGoalStatus {
 
 export function evaluateUpperBodyGoals(
   records: readonly Pick<PersonalRecord, "metric" | "valueNum">[],
+  goals?: Partial<Pick<UserGoals, "pullupTargetReps" | "pushupTargetReps">>,
 ): UpperBodyGoalStatus {
+  const pullupGoal = goals?.pullupTargetReps ?? UPPER_BODY_MAX_GOALS.pullup;
+  const pushupGoal = goals?.pushupTargetReps ?? UPPER_BODY_MAX_GOALS.pushup;
+
   const pullupMax = records
     .filter((r) => r.metric === "pullup_max_reps")
     .reduce((max, r) => Math.max(max, r.valueNum), 0);
@@ -334,15 +361,15 @@ export function evaluateUpperBodyGoals(
     .filter((r) => r.metric === "pushup_max_reps")
     .reduce((max, r) => Math.max(max, r.valueNum), 0);
 
-  const pullupReached = pullupMax >= UPPER_BODY_MAX_GOALS.pullup;
-  const pushupReached = pushupMax >= UPPER_BODY_MAX_GOALS.pushup;
+  const pullupReached = pullupMax >= pullupGoal;
+  const pushupReached = pushupMax >= pushupGoal;
 
   return {
     pullupMax,
-    pullupGoal: UPPER_BODY_MAX_GOALS.pullup,
+    pullupGoal,
     pullupReached,
     pushupMax,
-    pushupGoal: UPPER_BODY_MAX_GOALS.pushup,
+    pushupGoal,
     pushupReached,
     bothGoalsReached: pullupReached && pushupReached,
   };
@@ -360,8 +387,14 @@ export function transitionUpperBodyToMaintenance(
     upperBodyMode: "maintenance",
     exerciseStages: {
       ...state.exerciseStages,
-      pullup: { variation: "maintenance", consecutiveFails: 0 },
-      pushup: { variation: "maintenance", consecutiveFails: 0 },
+      pullup: preservePersistentPrefs(state.exerciseStages.pullup, {
+        variation: "maintenance",
+        consecutiveFails: 0,
+      }),
+      pushup: preservePersistentPrefs(state.exerciseStages.pushup, {
+        variation: "maintenance",
+        consecutiveFails: 0,
+      }),
     },
   };
 }

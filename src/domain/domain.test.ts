@@ -4,11 +4,17 @@ import {
   RUNNING_GOALS,
   STRENGTH_EXERCISE_ORDER,
   UPPER_BODY_MAX_GOALS,
+  WEEKLY_SCHEDULE_PRESETS,
   advanceRunningWeek,
+  applySingleDateSlotOverride,
+  buildProgramFromOnboarding,
   calculatePaceSecPerKm,
   createBaselinePersonalRecords,
   createBaselineRunningLogs,
+  createCleanProgramState,
   createInitialProgramState,
+  derive5kTargetFrom10k,
+  derivePaceZones,
   detectRunningPrs,
   detectStrengthPrs,
   evaluateExerciseSession,
@@ -21,23 +27,47 @@ import {
   formatWorkoutsMarkdown,
   getDayOfWeekIndex,
   parseDurationInput,
-   programStateSchema,
+  programStateSchema,
+  recommendInitialExerciseStages,
   resolveCycleWeekPlan,
   resolveEffectivePrescription,
   resolvePostSessionStage,
+  resolvePreferences,
   resolveTodayRoutine,
   sumWeeklyRunningKm,
+  swapDateSlots,
   transitionUpperBodyToMaintenance,
 } from "./index";
 
 describe("Cadence Domain Engine — Catalog & Ladders", () => {
-  it("exposes all 5 minimal bodyweight & core exercises in canonical order", () => {
+  it("exposes all 5 minimal bodyweight & core exercises with beginner entry stages", () => {
     expect(STRENGTH_EXERCISE_ORDER).toEqual([
       "pullup",
       "pushup",
       "split_squat",
       "leg_raise",
       "side_plank",
+    ]);
+
+    expect(EXERCISE_CATALOG.pullup.variations.map((v) => v.key)).toEqual([
+      "negative",
+      "band_assisted",
+      "standard_low",
+      "standard",
+      "weighted_3_5kg",
+      "l_sit",
+      "maintenance",
+    ]);
+
+    expect(EXERCISE_CATALOG.pushup.variations.map((v) => v.key)).toEqual([
+      "incline",
+      "knee",
+      "standard_low",
+      "standard",
+      "decline",
+      "diamond",
+      "archer",
+      "maintenance",
     ]);
 
     expect(EXERCISE_CATALOG.leg_raise.variations.map((v) => v.key)).toEqual([
@@ -50,6 +80,7 @@ describe("Cadence Domain Engine — Catalog & Ladders", () => {
     ]);
 
     expect(EXERCISE_CATALOG.side_plank.variations.map((v) => v.key)).toEqual([
+      "knee_side_plank_20s",
       "standard_30s",
       "standard_45s",
       "top_leg_raise_30s",
@@ -57,6 +88,7 @@ describe("Cadence Domain Engine — Catalog & Ladders", () => {
     ]);
 
     expect(EXERCISE_CATALOG.split_squat.variations.map((v) => v.key)).toEqual([
+      "assisted_split_squat",
       "split_squat",
       "bulgarian",
       "bulgarian_weighted",
@@ -541,5 +573,175 @@ describe("Cadence Domain Engine — PR Detection & Baseline Seeds", () => {
     expect(md).toContain("# Cadence 운동 · 러닝 요약 리포트");
     expect(md).toContain("49:32");
     expect(md).toContain("23:26");
+  });
+});
+
+describe("Cadence Domain Engine — Personalization, Onboarding & Schedule Swaps", () => {
+  it("recommends beginner stages from low max reps and preserves custom exercise overrides", () => {
+    const stages = recommendInitialExerciseStages({
+      pullupMaxReps: 1,
+      pushupMaxReps: 8,
+      enabledExercises: { side_plank: false },
+    });
+
+    expect(stages.pullup.variation).toBe("negative");
+    expect(stages.pushup.variation).toBe("knee");
+    expect(stages.split_squat.variation).toBe("assisted_split_squat");
+    expect(stages.leg_raise.variation).toBe("reverse_crunch");
+    expect(stages.side_plank.enabled).toBe(false);
+
+    // Assisted beginner variations do NOT create strict bodyweight max PRs
+    expect(
+      detectStrengthPrs(
+        [
+          {
+            date: "2026-12-01",
+            exercise: "pullup",
+            variation: "band_assisted",
+            reps: 10,
+            addedKg: null,
+            formIssue: false,
+          },
+          {
+            date: "2026-12-01",
+            exercise: "pushup",
+            variation: "knee",
+            reps: 15,
+            addedKg: null,
+            formIssue: false,
+          },
+        ],
+        [],
+      ),
+    ).toHaveLength(0);
+
+    // Custom restSecOverride and enabled flag persist across session promotion
+    const evalRes = evaluateExerciseSession(
+      "pullup",
+      {
+        variation: "negative",
+        consecutiveFails: 0,
+        enabled: true,
+        restSecOverride: 150,
+      },
+      [
+        { setNo: 1, reps: 5, holdSec: null, rpe: 7, formIssue: false },
+        { setNo: 2, reps: 5, holdSec: null, rpe: 7, formIssue: false },
+        { setNo: 3, reps: 5, holdSec: null, rpe: 7.5, formIssue: false },
+      ],
+    );
+    expect(evalRes.action).toBe("promote_variation");
+    expect(evalRes.promotedStage).toEqual({
+      variation: "band_assisted",
+      consecutiveFails: 0,
+      enabled: true,
+      restSecOverride: 150,
+    });
+  });
+
+  it("derives personalized running pace zones & scaled 8-week long runs from user goals", () => {
+    const clean = createCleanProgramState();
+    expect(clean.onboardingCompleted).toBe(false);
+    expect(programStateSchema.safeParse(clean).success).toBe(true);
+
+    // 60:00 10km goal -> ~28:45 5km goal -> 6'00"/km 10k pace
+    const target10kSec = 60 * 60;
+    const target5kSec = derive5kTargetFrom10k(target10kSec);
+    const zones = derivePaceZones({
+      run10kTargetSec: target10kSec,
+      run5kTargetSec: target5kSec,
+    });
+
+    expect(zones.easy.formattedRange).toBe("6'57\"~7'27\"/km");
+    expect(zones.tempo.formattedRange).toBe("6'02\"~6'12\"/km");
+
+    const w1Beginner = resolveCycleWeekPlan(1, "interval", undefined, {
+      run10kTargetSec: target10kSec,
+      run5kTargetSec: target5kSec,
+      baseLongRunKm: 6,
+    });
+    expect(w1Beginner.longRun.distanceKm).toBe(6);
+    expect(w1Beginner.pointRun.targetPaceLabel).toBe("5'45\"/km");
+
+    const w4Recovery = resolveCycleWeekPlan(4, "tempo", undefined, {
+      run10kTargetSec: target10kSec,
+      run5kTargetSec: target5kSec,
+      baseLongRunKm: 6,
+    });
+    expect(w4Recovery.isRecoveryWeek).toBe(true);
+    expect(w4Recovery.longRun.distanceKm).toBe(5);
+  });
+
+  it("supports custom weekly schedules, single-day overrides, and weekday swaps", () => {
+    const tueFriPreset = WEEKLY_SCHEDULE_PRESETS.find(
+      (p) => p.id === "tue_fri_4d",
+    )!;
+    const { programState, initialRecords } = buildProgramFromOnboarding({
+      todayIso: "2026-12-01",
+      weeklySchedule: tueFriPreset.schedule,
+      enabledExercises: {
+        pullup: true,
+        pushup: true,
+        split_squat: true,
+        leg_raise: true,
+        side_plank: false,
+      },
+      pullupCurrentMax: 6,
+      pushupCurrentMax: 18,
+      goals: {
+        pullupTargetReps: 12,
+        pushupTargetReps: 30,
+        run5kTargetSec: 26 * 60,
+        run10kTargetSec: 54 * 60,
+        baseLongRunKm: 8,
+      },
+    });
+
+    expect(programState.onboardingCompleted).toBe(true);
+    expect(initialRecords).toHaveLength(2);
+
+    // 2026-11-30 Monday is rest under tue_fri_4d; 2026-12-01 Tuesday is strength (4 enabled cards)
+    expect(resolveTodayRoutine("2026-11-30", programState).kind).toBe("rest");
+    const tuePlan = resolveTodayRoutine("2026-12-01", programState);
+    expect(tuePlan.kind).toBe("strength");
+    expect(tuePlan.strengthCards).toHaveLength(4);
+
+    // Swap Tuesday (2026-12-01, strength) <-> Wednesday (2026-12-02, rest)
+    const swappedPrefs = swapDateSlots(
+      resolvePreferences(programState),
+      "2026-12-01",
+      "2026-12-02",
+    );
+    const swappedState = { ...programState, preferences: swappedPrefs };
+
+    expect(resolveTodayRoutine("2026-12-01", swappedState).kind).toBe("rest");
+    const wedAfterSwap = resolveTodayRoutine("2026-12-02", swappedState);
+    expect(wedAfterSwap.kind).toBe("strength");
+    expect(wedAfterSwap.isDateOverridden).toBe(true);
+
+    // Override Wednesday directly to easy_run, then reset to default (rest)
+    const easyWedPrefs = applySingleDateSlotOverride(
+      swappedPrefs,
+      "2026-12-02",
+      "easy_run",
+    );
+    expect(
+      resolveTodayRoutine("2026-12-02", {
+        ...programState,
+        preferences: easyWedPrefs,
+      }).kind,
+    ).toBe("easy_run");
+
+    const resetWedPrefs = applySingleDateSlotOverride(
+      easyWedPrefs,
+      "2026-12-02",
+      null,
+    );
+    expect(
+      resolveTodayRoutine("2026-12-02", {
+        ...programState,
+        preferences: resetWedPrefs,
+      }).kind,
+    ).toBe("rest");
   });
 });

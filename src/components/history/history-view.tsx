@@ -4,8 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
-  RUNNING_GOALS,
-  UPPER_BODY_MAX_GOALS,
   addCalendarDays,
   evaluateWeeklyVolumeGuardrail,
   formatDuration,
@@ -13,6 +11,7 @@ import {
   formatWorkoutsCsv,
   formatWorkoutsMarkdown,
   getDayOfWeekIndex,
+  resolvePreferences,
   sumWeeklyRunningKm,
 } from "@/domain";
 import { createClient } from "@/lib/supabase/client";
@@ -57,6 +56,10 @@ export function HistoryView() {
   const router = useRouter();
   const store = useCadenceStore();
   const todayIso = getTodayKstIso();
+  const userGoals = useMemo(
+    () => resolvePreferences(store.programState).goals,
+    [store.programState],
+  );
   const [activeMonth, setActiveMonth] = useState<string>(todayIso.slice(0, 7));
   const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -372,7 +375,7 @@ export function HistoryView() {
               {prSummary.best10k ? formatDuration(prSummary.best10k) : "-"}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-muted">
-              목표 {formatDuration(RUNNING_GOALS.run10kTargetSec)}
+              목표 {formatDuration(userGoals.run10kTargetSec)}
             </p>
           </div>
 
@@ -382,7 +385,7 @@ export function HistoryView() {
               {prSummary.best5k ? formatDuration(prSummary.best5k) : "-"}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-muted">
-              목표 {formatDuration(RUNNING_GOALS.run5kTargetSec)}
+              목표 {formatDuration(userGoals.run5kTargetSec)}
             </p>
           </div>
 
@@ -392,7 +395,7 @@ export function HistoryView() {
               {prSummary.bestPullup ? `${prSummary.bestPullup}회` : "-"}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-muted">
-              목표 {UPPER_BODY_MAX_GOALS.pullup}회
+              목표 {userGoals.pullupTargetReps}회
             </p>
           </div>
 
@@ -402,7 +405,7 @@ export function HistoryView() {
               {prSummary.bestPushup ? `${prSummary.bestPushup}회` : "-"}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-muted">
-              목표 {UPPER_BODY_MAX_GOALS.pushup}회
+              목표 {userGoals.pushupTargetReps}회
             </p>
           </div>
         </div>

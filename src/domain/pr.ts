@@ -1,9 +1,10 @@
-import { UPPER_BODY_MAX_GOALS } from "./catalog";
+import { UPPER_BODY_MAX_GOALS, getVariationSpec } from "./catalog";
 import { RUNNING_GOALS, formatDuration } from "./running";
 import type {
   PersonalRecord,
   PersonalRecordMetric,
   RunningLog,
+  UserGoals,
   WorkoutSet,
 } from "./types";
 
@@ -35,9 +36,6 @@ function findCurrentBest(
 
 /**
  * Detects `run_5k_sec` and `run_10k_sec` PRs from a newly recorded `RunningLog`.
- * - `run_5k_sec` can come from an explicit `split5kSec` (e.g., inside a 7.28km tempo or 10km run)
- *   or from a dedicated 5km effort (`4.95 <= distanceKm <= 5.10`).
- * - `run_10k_sec` comes from a 10km effort (`9.95 <= distanceKm <= 10.20`).
  */
 export function detectRunningPrs(
   log: Pick<
@@ -45,8 +43,11 @@ export function detectRunningPrs(
     "date" | "runType" | "distanceKm" | "durationSec" | "split5kSec"
   >,
   existingRecords: readonly Pick<PersonalRecord, "metric" | "valueNum">[],
+  goals?: Partial<Pick<UserGoals, "run5kTargetSec" | "run10kTargetSec">>,
 ): PrCandidate[] {
   const candidates: PrCandidate[] = [];
+  const run5kTarget = goals?.run5kTargetSec ?? RUNNING_GOALS.run5kTargetSec;
+  const run10kTarget = goals?.run10kTargetSec ?? RUNNING_GOALS.run10kTargetSec;
 
   // 1. Check 5km PR candidate (prefer faster of split5kSec vs exact 5km duration)
   const fiveKmTimes: number[] = [];
@@ -70,7 +71,7 @@ export function detectRunningPrs(
         achievedOn: log.date,
         formattedNewValue: formatDuration(candidate5kSec),
         formattedDelta: prev5k !== null ? `-${diff}초 단축` : null,
-        goalReached: candidate5kSec <= RUNNING_GOALS.run5kTargetSec,
+        goalReached: candidate5kSec <= run5kTarget,
         contextNote:
           log.distanceKm > 5.1
             ? `${log.distanceKm}km 러닝 중 5km 구간 기록`
@@ -93,7 +94,7 @@ export function detectRunningPrs(
         achievedOn: log.date,
         formattedNewValue: formatDuration(candidate10kSec),
         formattedDelta: prev10k !== null ? `-${diff}초 단축` : null,
-        goalReached: candidate10kSec <= RUNNING_GOALS.run10kTargetSec,
+        goalReached: candidate10kSec <= run10kTarget,
         contextNote: "10km 기록",
       });
     }
@@ -104,6 +105,7 @@ export function detectRunningPrs(
 
 /**
  * Detects `pullup_max_reps` and `pushup_max_reps` PRs from unweighted strict sets or max-rep tests.
+ * Assisted beginner variations (`negative`, `band_assisted`, `incline`, `knee`) are excluded.
  */
 export function detectStrengthPrs(
   sets: readonly Pick<
@@ -111,16 +113,19 @@ export function detectStrengthPrs(
     "date" | "exercise" | "variation" | "reps" | "addedKg" | "formIssue"
   >[],
   existingRecords: readonly Pick<PersonalRecord, "metric" | "valueNum">[],
+  goals?: Partial<Pick<UserGoals, "pullupTargetReps" | "pushupTargetReps">>,
 ): PrCandidate[] {
   const candidates: PrCandidate[] = [];
+  const pullupTarget = goals?.pullupTargetReps ?? UPPER_BODY_MAX_GOALS.pullup;
+  const pushupTarget = goals?.pushupTargetReps ?? UPPER_BODY_MAX_GOALS.pushup;
 
   const pullupBestInSession = sets
-    .filter(
-      (s) =>
-        s.exercise === "pullup" &&
-        !s.formIssue &&
-        (s.addedKg === null || s.addedKg === 0),
-    )
+    .filter((s) => {
+      if (s.exercise !== "pullup" || s.formIssue) return false;
+      if (s.addedKg !== null && s.addedKg !== 0) return false;
+      const spec = getVariationSpec("pullup", s.variation);
+      return !spec.isAssistedBeginnerStage;
+    })
     .reduce<{ reps: number; date: string } | null>((best, s) => {
       const reps = s.reps ?? 0;
       if (reps <= 0) return best;
@@ -140,19 +145,19 @@ export function detectStrengthPrs(
         achievedOn: pullupBestInSession.date,
         formattedNewValue: `${pullupBestInSession.reps}회`,
         formattedDelta: prev !== null ? `+${diff}회` : null,
-        goalReached: pullupBestInSession.reps >= UPPER_BODY_MAX_GOALS.pullup,
+        goalReached: pullupBestInSession.reps >= pullupTarget,
         contextNote: "턱걸이 1세트 최대",
       });
     }
   }
 
   const pushupBestInSession = sets
-    .filter(
-      (s) =>
-        s.exercise === "pushup" &&
-        !s.formIssue &&
-        (s.addedKg === null || s.addedKg === 0),
-    )
+    .filter((s) => {
+      if (s.exercise !== "pushup" || s.formIssue) return false;
+      if (s.addedKg !== null && s.addedKg !== 0) return false;
+      const spec = getVariationSpec("pushup", s.variation);
+      return !spec.isAssistedBeginnerStage;
+    })
     .reduce<{ reps: number; date: string } | null>((best, s) => {
       const reps = s.reps ?? 0;
       if (reps <= 0) return best;
@@ -172,7 +177,7 @@ export function detectStrengthPrs(
         achievedOn: pushupBestInSession.date,
         formattedNewValue: `${pushupBestInSession.reps}회`,
         formattedDelta: prev !== null ? `+${diff}회` : null,
-        goalReached: pushupBestInSession.reps >= UPPER_BODY_MAX_GOALS.pushup,
+        goalReached: pushupBestInSession.reps >= pushupTarget,
         contextNote: "팔굽혀펴기 1세트 최대",
       });
     }

@@ -12,6 +12,9 @@ export type ExerciseKey = (typeof EXERCISE_KEYS)[number];
 export const exerciseKeySchema = z.enum(EXERCISE_KEYS);
 
 export const PULLUP_VARIATIONS = [
+  "negative",
+  "band_assisted",
+  "standard_low",
   "standard",
   "weighted_3_5kg",
   "l_sit",
@@ -20,6 +23,9 @@ export const PULLUP_VARIATIONS = [
 export type PullupVariation = (typeof PULLUP_VARIATIONS)[number];
 
 export const PUSHUP_VARIATIONS = [
+  "incline",
+  "knee",
+  "standard_low",
   "standard",
   "decline",
   "diamond",
@@ -29,6 +35,7 @@ export const PUSHUP_VARIATIONS = [
 export type PushupVariation = (typeof PUSHUP_VARIATIONS)[number];
 
 export const SPLIT_SQUAT_VARIATIONS = [
+  "assisted_split_squat",
   "split_squat",
   "bulgarian",
   "bulgarian_weighted",
@@ -46,6 +53,7 @@ export const LEG_RAISE_VARIATIONS = [
 export type LegRaiseVariation = (typeof LEG_RAISE_VARIATIONS)[number];
 
 export const SIDE_PLANK_VARIATIONS = [
+  "knee_side_plank_20s",
   "standard_30s",
   "standard_45s",
   "top_leg_raise_30s",
@@ -81,6 +89,16 @@ export const RUN_TYPES = [
 export type RunType = (typeof RUN_TYPES)[number];
 export const runTypeSchema = z.enum(RUN_TYPES);
 
+export const ROUTINE_SLOT_KINDS = [
+  "strength",
+  "point_run",
+  "long_run",
+  "easy_run",
+  "rest",
+] as const;
+export type RoutineSlotKind = (typeof ROUTINE_SLOT_KINDS)[number];
+export const routineSlotKindSchema = z.enum(ROUTINE_SLOT_KINDS);
+
 export const SESSION_TYPES = [
   "strength",
   "point_run",
@@ -111,13 +129,18 @@ export const PERSONAL_RECORD_METRICS = [
 export type PersonalRecordMetric = (typeof PERSONAL_RECORD_METRICS)[number];
 export const personalRecordMetricSchema = z.enum(PERSONAL_RECORD_METRICS);
 
-export const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD");
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD");
 
 export const exerciseStageStateSchema = z.object({
   variation: z.string().min(1),
   consecutiveFails: z.number().int().min(0).default(0),
-  setsOverride: z.number().int().min(1).max(6).optional(),
-  repsOverride: z.number().int().min(1).max(50).optional(),
+  enabled: z.boolean().optional(),
+  setsOverride: z.number().int().min(1).max(8).optional(),
+  repsOverride: z.number().int().min(1).max(60).optional(),
+  holdSecOverride: z.number().int().min(10).max(180).optional(),
+  restSecOverride: z.number().int().min(30).max(300).optional(),
 });
 
 export type ExerciseStageState = z.infer<typeof exerciseStageStateSchema>;
@@ -132,13 +155,47 @@ export const exerciseStagesMapSchema = z.object({
 
 export type ExerciseStagesMap = z.infer<typeof exerciseStagesMapSchema>;
 
+export type WeekdayKey = "0" | "1" | "2" | "3" | "4" | "5" | "6";
+
+export const weeklyScheduleSchema = z.object({
+  "0": routineSlotKindSchema,
+  "1": routineSlotKindSchema,
+  "2": routineSlotKindSchema,
+  "3": routineSlotKindSchema,
+  "4": routineSlotKindSchema,
+  "5": routineSlotKindSchema,
+  "6": routineSlotKindSchema,
+});
+
+export type WeeklyScheduleMap = z.infer<typeof weeklyScheduleSchema>;
+
+export const userGoalsSchema = z.object({
+  pullupTargetReps: z.number().int().min(1).max(60),
+  pushupTargetReps: z.number().int().min(5).max(150),
+  run5kTargetSec: z.number().int().min(720).max(3600),
+  run10kTargetSec: z.number().int().min(1500).max(7200),
+  baseLongRunKm: z.number().min(3).max(30),
+});
+
+export type UserGoals = z.infer<typeof userGoalsSchema>;
+
+export const programPreferencesSchema = z.object({
+  weeklySchedule: weeklyScheduleSchema,
+  dateOverrides: z.record(isoDateSchema, routineSlotKindSchema).default({}),
+  goals: userGoalsSchema,
+});
+
+export type ProgramPreferences = z.infer<typeof programPreferencesSchema>;
+
 export const programStateSchema = z.object({
   runCycleWeek: z.number().int().min(1).max(8),
   nextPointType: pointRunTypeSchema,
-  longRunKm: z.number().min(4).max(35),
+  longRunKm: z.number().min(3).max(35),
   exerciseStages: exerciseStagesMapSchema,
   upperBodyMode: upperBodyModeSchema,
   lastMaxTestDate: isoDateSchema.nullable(),
+  preferences: programPreferencesSchema.optional(),
+  onboardingCompleted: z.boolean().optional(),
 });
 
 export type ProgramState = z.infer<typeof programStateSchema>;

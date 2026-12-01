@@ -1,4 +1,9 @@
-import { EXERCISE_CATALOG, STRENGTH_EXERCISE_ORDER, getVariationSpec } from "./catalog";
+import {
+  EXERCISE_CATALOG,
+  STRENGTH_EXERCISE_ORDER,
+  resolveEffectivePrescription,
+} from "./catalog";
+import { resolvePreferences } from "./preferences";
 import { formatDuration, formatPace } from "./running";
 import type {
   PersonalRecord,
@@ -125,6 +130,8 @@ export function formatWorkoutsMarkdown(params: {
     runningLogs,
   } = params;
 
+  const prefs = resolvePreferences(programState);
+
   const lines: string[] = [
     "# Cadence 운동 · 러닝 요약 리포트",
     "",
@@ -132,6 +139,7 @@ export function formatWorkoutsMarkdown(params: {
     `- 러닝 주기: ${programState.runCycleWeek}주차 (다음 포인트: ${
       programState.nextPointType === "interval" ? "인터벌" : "템포"
     }, 기준 장거리: ${programState.longRunKm}km)`,
+    `- 목표: 10km ${formatDuration(prefs.goals.run10kTargetSec)} · 5km ${formatDuration(prefs.goals.run5kTargetSec)} · 턱걸이 ${prefs.goals.pullupTargetReps}회 · 팔굽혀펴기 ${prefs.goals.pushupTargetReps}회`,
     `- 상체 모드: ${
       programState.upperBodyMode === "maintenance" ? "유지 모드" : "진행 모드"
     }`,
@@ -143,9 +151,13 @@ export function formatWorkoutsMarkdown(params: {
   for (const key of STRENGTH_EXERCISE_ORDER) {
     const def = EXERCISE_CATALOG[key];
     const st = programState.exerciseStages[key];
-    const spec = getVariationSpec(key, st.variation);
+    const eff = resolveEffectivePrescription(key, st);
+    if (!eff.enabled) {
+      lines.push(`- **${def.label}**: 비활성 (루틴 제외)`);
+      continue;
+    }
     lines.push(
-      `- **${def.label}**: ${spec.label} (${spec.prescriptionSummary})`,
+      `- **${def.label}**: ${eff.variation.label} (${eff.displayLabel}, 휴식 ${eff.restSec}초)`,
     );
   }
 

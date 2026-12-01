@@ -1,4 +1,5 @@
 export * from "./types";
+export * from "./preferences";
 export * from "./catalog";
 export * from "./running";
 export * from "./progression";

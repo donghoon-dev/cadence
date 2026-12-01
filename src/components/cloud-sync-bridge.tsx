@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import {
+  hydrateCadenceStore,
+  setCloudAccountStatus,
+} from "@/lib/workout-store";
 import { loadAndBootstrapCloudDataAction } from "@/server/workout-actions";
-import { hydrateCadenceStore, setCloudAccountStatus } from "@/lib/workout-store";
 
 export function CloudSyncBridge() {
   useEffect(() => {
@@ -10,16 +13,25 @@ export function CloudSyncBridge() {
     void loadAndBootstrapCloudDataAction()
       .then((res) => {
         if (!active) return;
+        if (res.signedIn && res.snapshot) {
+          hydrateCadenceStore(res.snapshot);
+        }
         setCloudAccountStatus({
           configured: res.configured,
           signedIn: res.signedIn,
           email: res.email,
+          hydrated: true,
         });
-        if (res.signedIn && res.snapshot) {
-          hydrateCadenceStore(res.snapshot);
-        }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!active) return;
+        setCloudAccountStatus({
+          configured: false,
+          signedIn: false,
+          email: null,
+          hydrated: true,
+        });
+      });
 
     return () => {
       active = false;

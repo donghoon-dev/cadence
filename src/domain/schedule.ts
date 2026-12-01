@@ -1,17 +1,21 @@
 import {
   EXERCISE_CATALOG,
   STRENGTH_EXERCISE_ORDER,
+  isExerciseEnabled,
   resolveEffectivePrescription,
 } from "./catalog";
+import { getEffectiveSlotForDate, resolvePreferences } from "./preferences";
 import {
   type LongRunPrescription,
+  type PaceZoneSpec,
   type PointRunPrescription,
-  REFERENCE_PACE_ZONES,
+  derivePaceZones,
   resolveCycleWeekPlan,
 } from "./running";
 import type {
   ExerciseKey,
   ProgramState,
+  RoutineSlotKind,
   WorkoutSession,
   WorkoutSet,
 } from "./types";
@@ -59,6 +63,7 @@ export type TodayPlanKind =
   | "strength"
   | "point_run"
   | "long_run"
+  | "easy_run"
   | "rest"
   | "rest_override";
 
@@ -74,6 +79,9 @@ export interface TodayRoutinePlan {
   dayOfWeek: DayOfWeekIndex;
   weekdayLabel: string;
   kind: TodayPlanKind;
+  defaultSlot: RoutineSlotKind;
+  activeSlot: RoutineSlotKind;
+  isDateOverridden: boolean;
   headline: string;
   subheadline: string;
   estimatedDurationLabel: string | null;
@@ -82,6 +90,8 @@ export interface TodayRoutinePlan {
   strengthCards: readonly PlannedExerciseCard[];
   pointRun: PointRunPrescription | null;
   longRun: LongRunPrescription | null;
+  easyRun: LongRunPrescription | null;
+  paceZones: Record<PaceZoneSpec["key"], PaceZoneSpec>;
   optionalEasyRunLabel: string | null;
   maxTestReminder: MaxTestReminder;
 }
@@ -148,7 +158,8 @@ export function evaluateMaxTestReminder(
       isDue: true,
       isOverdue: false,
       daysSinceLastTest: null,
-      message: "컨디션이 좋은 날 턱걸이·팔굽혀펴기 1세트 최대 횟수를 측정해 기준점을 기록해 보세요.",
+      message:
+        "컨디션이 좋은 날 턱걸이·팔굽혀펴기 1세트 최대 횟수를 측정해 기준점을 기록해 보세요.",
     };
   }
 
@@ -180,17 +191,35 @@ export function buildStrengthCards(
     "date" | "exercise" | "setNo" | "reps"
   >[] = [],
 ): PlannedExerciseCard[] {
-  return STRENGTH_EXERCISE_ORDER.map((exerciseKey) => {
+  const enabledKeys = STRENGTH_EXERCISE_ORDER.filter((key) =>
+    isExerciseEnabled(state.exerciseStages[key]),
+  );
+
+  return enabledKeys.map((exerciseKey) => {
     const def = EXERCISE_CATALOG[exerciseKey];
     const rawStage = state.exerciseStages[exerciseKey];
     const effectiveStage =
       (exerciseKey === "pullup" || exerciseKey === "pushup") &&
       state.upperBodyMode === "maintenance"
-        ? { variation: "maintenance", consecutiveFails: 0 }
+        ? {
+            variation: "maintenance",
+            consecutiveFails: 0,
+            enabled: rawStage.enabled,
+            restSecOverride: rawStage.restSecOverride,
+          }
         : rawStage;
 
-    const prescription = resolveEffectivePrescription(exerciseKey, effectiveStage);
-    const { variation, sets: setCount, targetReps, targetHoldSec } = prescription;
+    const prescription = resolveEffectivePrescription(
+      exerciseKey,
+      effectiveStage,
+    );
+    const {
+      variation,
+      sets: setCount,
+      targetReps,
+      targetHoldSec,
+      restSec,
+    } = prescription;
     const nonMaintenanceCount = def.variations.filter(
       (v) => !v.isMaintenanceStage,
     ).length;
@@ -224,7 +253,7 @@ export function buildStrengthCards(
       totalStages: nonMaintenanceCount,
       unilateral: variation.unilateral,
       prescriptionLabel: prescription.displayLabel,
-      defaultRestSec: def.defaultRestSec,
+      defaultRestSec: restSec,
       restSecRange: def.restSecRange,
       cue: variation.cue,
       safetyNote: def.safetyNote,
@@ -252,7 +281,7 @@ function findMostRecentFinalSetReps(
 }
 
 /**
- * Resolves the complete `/today` plan from calendar date, `ProgramState`, and active overrides.
+ * Resolves the complete `/today` plan from calendar date, personalized `ProgramState`, and overrides.
  */
 export function resolveTodayRoutine(
   isoDate: string,
@@ -262,11 +291,46 @@ export function resolveTodayRoutine(
   const dayOfWeek = getDayOfWeekIndex(isoDate);
   const weekdayLabel = KOREAN_WEEKDAY_LABELS[dayOfWeek];
   const sessions = options.sessions ?? [];
+  const prefs = resolvePreferences(state);
+  const paceZones = derivePaceZones(prefs.goals);
   const maxTestReminder = evaluateMaxTestReminder(
     state.lastMaxTestDate,
     isoDate,
     state.upperBodyMode,
   );
+
+  const slotInfo = getEffectiveSlotForDate(isoDate, prefs);
+  let activeSlot: RoutineSlotKind = slotInfo.slot;
+  let isDateOverridden = slotInfo.isOverridden;
+  let isShiftedPointRun = false;
+
+  // Legacy Heavy-Legs compatibility: Tuesday point_run shifted onto Wednesday
+  const tuesdayIso = dayOfWeek === 3 ? addCalendarDays(isoDate, -1) : null;
+  const tuesdaySkipped =
+    tuesdayIso !== null &&
+    sessions.some(
+      (s) =>
+        s.date === tuesdayIso &&
+        s.sessionType === "point_run" &&
+        s.status === "skipped",
+    );
+  const shiftPointToWed =
+    Boolean(options.shiftTuesdayPointRunToWednesday) || tuesdaySkipped;
+
+  if (!isDateOverridden) {
+    if (
+      dayOfWeek === 2 &&
+      slotInfo.defaultSlot === "point_run" &&
+      options.shiftTuesdayPointRunToWednesday
+    ) {
+      activeSlot = "rest";
+      isDateOverridden = true;
+    } else if (dayOfWeek === 3 && shiftPointToWed) {
+      activeSlot = "point_run";
+      isDateOverridden = true;
+      isShiftedPointRun = true;
+    }
+  }
 
   const isRestOverrideActive = sessions.some(
     (s) =>
@@ -280,6 +344,9 @@ export function resolveTodayRoutine(
       dayOfWeek,
       weekdayLabel,
       kind: "rest_override",
+      defaultSlot: slotInfo.defaultSlot,
+      activeSlot,
+      isDateOverridden,
       headline: "오늘은 쉬어가기로 표시했어요",
       subheadline:
         "일정이나 컨디션에 맞춰 쉬어가는 날도 루틴의 일부예요. 연속성과 단계는 그대로 유지됩니다.",
@@ -289,6 +356,8 @@ export function resolveTodayRoutine(
       strengthCards: [],
       pointRun: null,
       longRun: null,
+      easyRun: null,
+      paceZones,
       optionalEasyRunLabel: null,
       maxTestReminder,
     };
@@ -298,96 +367,77 @@ export function resolveTodayRoutine(
     state.runCycleWeek,
     state.nextPointType,
     state.longRunKm,
+    prefs.goals,
   );
 
-  // Heavy-Legs Rule: Tuesday shifted to Wednesday (either via explicit flag or skipped Tuesday point_run).
-  const tuesdayIso =
-    dayOfWeek === 3 ? addCalendarDays(isoDate, -1) : null;
-  const tuesdaySkipped =
-    tuesdayIso !== null &&
-    sessions.some(
-      (s) =>
-        s.date === tuesdayIso &&
-        s.sessionType === "point_run" &&
-        s.status === "skipped",
-    );
-  const shiftPointToWed =
-    Boolean(options.shiftTuesdayPointRunToWednesday) || tuesdaySkipped;
-
-  // Mon (1) & Thu (4): Strength (5 exercises)
-  if (dayOfWeek === 1 || dayOfWeek === 4) {
+  if (activeSlot === "strength") {
     const strengthCards = buildStrengthCards(state, options.recentStrengthSets);
+    const estMin = Math.max(15, strengthCards.length * 7);
     return {
       date: isoDate,
       dayOfWeek,
       weekdayLabel,
       kind: "strength",
-      headline: "맨몸 근력 · 코어 5종",
+      defaultSlot: slotInfo.defaultSlot,
+      activeSlot,
+      isDateOverridden,
+      headline: `맨몸 근력 · 코어 ${strengthCards.length}종`,
       subheadline:
         state.upperBodyMode === "maintenance"
           ? "상체는 유지 모드로 가볍게, 하체와 코어는 정확한 자세로 진행해요."
           : "세트마다 2~3개 여유를 남기고 정확한 동작에 집중하세요.",
-      estimatedDurationLabel: "약 35분",
+      estimatedDurationLabel: `약 ${estMin}분`,
       isRestOverrideActive: false,
       isShiftedPointRun: false,
       strengthCards,
       pointRun: null,
       longRun: null,
+      easyRun: null,
+      paceZones,
       optionalEasyRunLabel: null,
       maxTestReminder,
     };
   }
 
-  // Tue (2): Point Run (unless shifted to Wednesday)
-  if (dayOfWeek === 2 && !options.shiftTuesdayPointRunToWednesday) {
+  if (activeSlot === "point_run") {
     const [minDur, maxDur] = cyclePlan.pointRun.estimatedDurationMin;
     return {
       date: isoDate,
       dayOfWeek,
       weekdayLabel,
       kind: "point_run",
-      headline: cyclePlan.pointRun.title,
-      subheadline: `${cyclePlan.label} · ${cyclePlan.pointRun.summary}`,
+      defaultSlot: slotInfo.defaultSlot,
+      activeSlot,
+      isDateOverridden,
+      headline: isShiftedPointRun
+        ? `${cyclePlan.pointRun.title} (수요일 이동)`
+        : cyclePlan.pointRun.title,
+      subheadline: isShiftedPointRun
+        ? `하체 피로를 고려해 포인트 러닝을 오늘 진행해요 · ${cyclePlan.pointRun.summary}`
+        : `${cyclePlan.label} · ${cyclePlan.pointRun.summary}`,
       estimatedDurationLabel: `약 ${minDur}~${maxDur}분`,
       isRestOverrideActive: false,
-      isShiftedPointRun: false,
+      isShiftedPointRun,
       strengthCards: [],
       pointRun: cyclePlan.pointRun,
       longRun: null,
+      easyRun: null,
+      paceZones,
       optionalEasyRunLabel: null,
       maxTestReminder,
     };
   }
 
-  // Wed (3) with Heavy-Legs shift: Point Run moved from Tuesday
-  if (dayOfWeek === 3 && shiftPointToWed) {
-    const [minDur, maxDur] = cyclePlan.pointRun.estimatedDurationMin;
-    return {
-      date: isoDate,
-      dayOfWeek,
-      weekdayLabel,
-      kind: "point_run",
-      headline: `${cyclePlan.pointRun.title} (수요일 이동)`,
-      subheadline: `하체 피로를 고려해 화요일 포인트 러닝을 오늘 진행해요 · ${cyclePlan.pointRun.summary}`,
-      estimatedDurationLabel: `약 ${minDur}~${maxDur}분`,
-      isRestOverrideActive: false,
-      isShiftedPointRun: true,
-      strengthCards: [],
-      pointRun: cyclePlan.pointRun,
-      longRun: null,
-      optionalEasyRunLabel: null,
-      maxTestReminder,
-    };
-  }
-
-  // Sat (6): Long Run
-  if (dayOfWeek === 6) {
+  if (activeSlot === "long_run") {
     const [minDur, maxDur] = cyclePlan.longRun.estimatedDurationMin;
     return {
       date: isoDate,
       dayOfWeek,
       weekdayLabel,
       kind: "long_run",
+      defaultSlot: slotInfo.defaultSlot,
+      activeSlot,
+      isDateOverridden,
       headline: cyclePlan.longRun.title,
       subheadline: `${cyclePlan.label} · 목표 페이스 ${cyclePlan.longRun.targetPaceLabel}`,
       estimatedDurationLabel: `약 ${minDur}~${maxDur}분`,
@@ -396,38 +446,80 @@ export function resolveTodayRoutine(
       strengthCards: [],
       pointRun: null,
       longRun: cyclePlan.longRun,
+      easyRun: null,
+      paceZones,
       optionalEasyRunLabel: null,
       maxTestReminder,
     };
   }
 
-  // Wed (3), Fri (5), Sun (0), or Tuesday when shifted away -> Rest Day
-  const subheadlineByRestDay: Record<number, string> = {
-    0: "일요일은 회복하며 한 주의 단계 변화와 주간 거리를 가볍게 점검해요.",
-    2: "월요일 하체 피로 회복을 위해 포인트 러닝을 수요일로 옮겼어요.",
-    3: "회복일이에요. 몸이 가벼우면 대화 가능한 속도로 6km 편한 조깅을 더해도 좋아요.",
-    5: "내일 토요일 장거리 달리기를 위해 다리를 충분히 쉬어 주세요.",
-  };
+  if (activeSlot === "easy_run") {
+    const easyDistance = Math.max(
+      4,
+      Math.min(8, Math.round(prefs.goals.baseLongRunKm * 0.5)),
+    );
+    const easyPrescription: LongRunPrescription = {
+      runType: "easy",
+      title: `편한 조깅 ${easyDistance}km`,
+      distanceKm: easyDistance,
+      targetPaceLabel: paceZones.easy.formattedRange,
+      estimatedDurationMin: [
+        Math.max(20, Math.round((easyDistance * paceZones.easy.minSecPerKm) / 60)),
+        Math.max(25, Math.round((easyDistance * paceZones.easy.maxSecPerKm) / 60)),
+      ],
+      guidance: "대화가 편한 호흡으로 가볍게 리듬만 살려 달리세요.",
+    };
+    return {
+      date: isoDate,
+      dayOfWeek,
+      weekdayLabel,
+      kind: "easy_run",
+      defaultSlot: slotInfo.defaultSlot,
+      activeSlot,
+      isDateOverridden,
+      headline: easyPrescription.title,
+      subheadline: `회복 유산소 · 목표 페이스 ${easyPrescription.targetPaceLabel}`,
+      estimatedDurationLabel: `약 ${easyPrescription.estimatedDurationMin[0]}~${easyPrescription.estimatedDurationMin[1]}분`,
+      isRestOverrideActive: false,
+      isShiftedPointRun: false,
+      strengthCards: [],
+      pointRun: null,
+      longRun: null,
+      easyRun: easyPrescription,
+      paceZones,
+      optionalEasyRunLabel: null,
+      maxTestReminder,
+    };
+  }
+
+  // Rest slot
+  const easyDistance = Math.max(
+    4,
+    Math.min(7, Math.round(prefs.goals.baseLongRunKm * 0.5)),
+  );
+  const subheadline = isDateOverridden
+    ? "오늘 일정을 휴식으로 조정했어요. 가볍게 회복하고 다음 세션을 이어가세요."
+    : "회복일이에요. 몸이 가벼우면 대화 가능한 속도로 편한 조깅을 더해도 좋아요.";
 
   return {
     date: isoDate,
     dayOfWeek,
     weekdayLabel,
     kind: "rest",
+    defaultSlot: slotInfo.defaultSlot,
+    activeSlot,
+    isDateOverridden,
     headline: "회복 및 휴식",
-    subheadline:
-      subheadlineByRestDay[dayOfWeek] ??
-      "무리하지 않고 다음 세션을 위해 회복하는 날이에요.",
+    subheadline,
     estimatedDurationLabel: null,
     isRestOverrideActive: false,
     isShiftedPointRun: false,
     strengthCards: [],
     pointRun: null,
     longRun: null,
-    optionalEasyRunLabel:
-      dayOfWeek === 3
-        ? `선택 조깅 6km (${REFERENCE_PACE_ZONES.easy.formattedRange})`
-        : null,
+    easyRun: null,
+    paceZones,
+    optionalEasyRunLabel: `선택 조깅 ${easyDistance}km (${paceZones.easy.formattedRange})`,
     maxTestReminder,
   };
 }
