@@ -225,7 +225,8 @@ export function evaluateExerciseSession(
       requiresConfirmation: false,
       autoNextStage: cleanCurrentStage,
       promotedStage: null,
-      reason: "목표를 채웠지만 체감 강도(RPE 9+)가 높아 같은 단계를 한 번 더 다져요.",
+      reason:
+        "목표 횟수는 채웠지만 체감 강도가 꽤 높았어요. 무리하지 않고 현재 단계를 한 번 더 다져요.",
     };
   }
 

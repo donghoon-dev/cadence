@@ -226,7 +226,7 @@ export function resolveCycleWeekPlan(
         runType: "long",
         title: isRecoveryWeek
           ? `회복주 장거리 ${longRunDistance}km`
-          : `장거리 달리기 ${longRunDistance}km`,
+          : `장거리 러닝 ${longRunDistance}km`,
         distanceKm: longRunDistance,
         targetPaceLabel: zones.easy.formattedRange,
         estimatedDurationMin: estimateDurationRangeFromEasyZone(

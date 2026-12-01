@@ -208,7 +208,7 @@ export function createBaselinePersonalRecords(): PersonalRecord[] {
       metric: "pullup_max_reps",
       valueNum: 14,
       achievedOn: "2026-11-01",
-      contextNote: "초기 1세트 스트릭트 기준점 (목표 18회)",
+      contextNote: "초기 1세트 정자세 기준점 (목표 18회)",
     },
     {
       id: "seed-pr-pushup",

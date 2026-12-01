@@ -178,20 +178,25 @@ export function RunLogSheet({
         </label>
 
         <div>
-          <span className="text-xs text-muted">체감 강도 (RPE)</span>
+          <span className="text-xs text-muted">체감 강도</span>
           <div className="mt-1 grid grid-cols-4 gap-1">
-            {[6, 7, 8, 9].map((val) => (
+            {[
+              { val: 6, label: "편함" },
+              { val: 7, label: "적당" },
+              { val: 8, label: "힘듦" },
+              { val: 9, label: "전력" },
+            ].map((opt) => (
               <button
-                key={val}
+                key={opt.val}
                 type="button"
-                onClick={() => setRpeInput(val)}
+                onClick={() => setRpeInput(opt.val)}
                 className={`min-h-[44px] rounded-xl border text-xs font-medium ${
-                  rpeInput === val
+                  rpeInput === opt.val
                     ? "border-accent bg-accent text-accent-foreground"
                     : "border-border bg-background text-muted"
                 }`}
               >
-                {val === 9 ? "9+" : val}
+                {opt.label}
               </button>
             ))}
           </div>

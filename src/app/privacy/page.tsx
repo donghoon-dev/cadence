@@ -4,7 +4,7 @@ export default function PrivacyPage() {
   return (
     <div className="mx-auto max-w-md px-5 pt-8 pb-28">
       <p className="text-xs font-medium tracking-wide text-muted uppercase">
-        Cadence · Privacy Policy
+        Cadence · 개인정보 보호
       </p>
       <h1 className="mt-1 text-xl font-semibold tracking-tight">
         개인정보 처리방침
@@ -16,8 +16,8 @@ export default function PrivacyPage() {
           <h2 className="font-semibold">1. 수집하는 정보</h2>
           <p className="mt-1 text-muted">
             Cadence는 Google 로그인을 통한 계정 식별 정보(이메일, 고유 사용자 ID)와
-            사용자가 직접 입력한 맨몸 근력 세트 기록·달리기 거리/시간 기록만
-            저장합니다.
+            사용자가 직접 입력한 운동 기록(근력 세트, 러닝 기록, 목표 및 주간
+            시간표 설정)만 저장합니다.
           </p>
         </section>
 
@@ -25,7 +25,8 @@ export default function PrivacyPage() {
           <h2 className="font-semibold">2. 민감 의료정보 비수집 원칙</h2>
           <p className="mt-1 text-muted">
             건강검진 결과, 혈액 수치, 혈압, 내시경, 예방접종, 체성분(인바디) 등
-            의료·건강검진 개인정보는 일체 수집하거나 클라우드에 저장하지 않습니다.
+            민감한 의료·건강검진 개인정보는 일체 수집하거나 클라우드에 저장하지
+            않습니다.
           </p>
         </section>
 
@@ -40,8 +41,9 @@ export default function PrivacyPage() {
         <section>
           <h2 className="font-semibold">4. 운동 데이터 즉시 삭제</h2>
           <p className="mt-1 text-muted">
-            앱 내 기록 탭 하단의 데이터 삭제 기능을 실행하면 본인 계정의 모든
-            Cadence 운동·달리기·최고 기록 데이터가 즉시 영구 삭제되고 로그아웃됩니다.
+            앱 내 기록 탭 하단의 데이터 삭제 기능을 실행하면 본인 계정에 저장된
+            모든 Cadence 운동 데이터(근력·러닝 기록, 최고 기록, 루틴 설정)가 즉시
+            영구 삭제되고 로그아웃됩니다.
           </p>
         </section>
       </div>

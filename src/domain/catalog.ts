@@ -98,7 +98,7 @@ const PULLUP_LADDER: readonly VariationSpec<PullupVariation>[] = [
   {
     key: "standard_low",
     stageNumber: 3,
-    label: "스트릭트 턱걸이 (기초 볼륨)",
+    label: "정자세 턱걸이 (기초 볼륨)",
     shortLabel: "기초 턱걸이",
     sets: 3,
     targetReps: 4,
@@ -106,21 +106,21 @@ const PULLUP_LADDER: readonly VariationSpec<PullupVariation>[] = [
     targetHoldSec: null,
     unilateral: "bilateral",
     finalSetRule: "max_2_rir",
-    prescriptionSummary: "3 × 4 → 5 → 6 (막세트 2RIR)",
+    prescriptionSummary: "3 × 4 → 5 → 6 (마지막 세트 여유 2회)",
     promotionCriterion: "3 × 4 → 5 → 6 순서로 완수 + 마지막 세트 8회 이상",
     cue: "개수 욕심보다 반동 없는 정자세 가동 범위를 우선하세요.",
   },
   {
     key: "standard",
     stageNumber: 4,
-    label: "스트릭트 턱걸이",
+    label: "정자세 턱걸이",
     shortLabel: "기본 턱걸이",
     sets: 3,
     targetReps: 8,
     targetHoldSec: null,
     unilateral: "bilateral",
     finalSetRule: "max_2_rir",
-    prescriptionSummary: "3 × 8 (3세트 2개 여유 최대)",
+    prescriptionSummary: "3 × 8 (마지막 세트 2개 여유 최대)",
     promotionCriterion: "1·2세트 8회 완수 + 3세트 2개 여유 남기고 10회 이상",
     cue: "반동 없이 쇄골 가까이 당기고 팔을 끝까지 펴세요.",
   },
@@ -210,7 +210,7 @@ const PUSHUP_LADDER: readonly VariationSpec<PushupVariation>[] = [
     targetHoldSec: null,
     unilateral: "bilateral",
     finalSetRule: "max_2_rir",
-    prescriptionSummary: "3 × 8 → 10 (막세트 2RIR)",
+    prescriptionSummary: "3 × 8 → 10 (마지막 세트 여유 2회)",
     promotionCriterion: "3 × 8 → 3 × 10 순서로 완수 + 마지막 세트 12회 이상",
     cue: "속도를 일정하게 유지하며 바닥 가까이 내려갔다 밀어 올리세요.",
   },
@@ -372,7 +372,7 @@ const LEG_RAISE_LADDER: readonly VariationSpec<LegRaiseVariation>[] = [
     targetHoldSec: null,
     unilateral: "bilateral",
     finalSetRule: "fixed",
-    prescriptionSummary: "3 × 10 (3초 이센트릭)",
+    prescriptionSummary: "3 × 10 (3초 천천히 내리기)",
     promotionCriterion: "초반 떨림이나 허리 아치 없이 3 × 10 안정 완수",
     cue: "내리는 3초 동안 허리가 바닥에서 뜨지 않는 범위까지만 내리세요.",
   },
@@ -400,7 +400,7 @@ const LEG_RAISE_LADDER: readonly VariationSpec<LegRaiseVariation>[] = [
     targetHoldSec: null,
     unilateral: "bilateral",
     finalSetRule: "fixed",
-    prescriptionSummary: "3 × 10 (3초 이센트릭)",
+    prescriptionSummary: "3 × 10 (3초 천천히 내리기)",
     promotionCriterion: "1차 코어 목표 — 두 다리를 펴고 허리 밀착 상태로 3 × 10 완수",
     cue: "숨을 참지 말고 내쉬면서 복부 힘으로만 다리 무게를 받치세요.",
     isPrimaryGoalStage: true,
@@ -643,7 +643,7 @@ export function resolveEffectivePrescription(
     displayLabel = `${sets} × ${targetHoldSec}초${unitSuffix}`;
   } else {
     const finalNote =
-      variation.finalSetRule === "max_2_rir" ? " · 막세트 2RIR" : "";
+      variation.finalSetRule === "max_2_rir" ? " · 마지막 여유 2회" : "";
     displayLabel = `${sets} × ${targetReps ?? 0}${unitSuffix}${finalNote}`;
   }
 

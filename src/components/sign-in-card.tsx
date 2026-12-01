@@ -21,6 +21,7 @@ export function SignInCard() {
     if (deleted && typeof window !== "undefined") {
       try {
         window.localStorage.removeItem("cadence:store:v1");
+        window.localStorage.removeItem("cadence:store:v2");
       } catch {
         // Ignore storage errors.
       }
@@ -65,8 +66,8 @@ export function SignInCard() {
           일정한 근력·러닝 리듬
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-muted">
-          오늘 할 세트를 탭 한 번으로 체크하고, 횟수를 끝없이 늘리는 대신 동작
-          난이도를 한 단계씩 올려 갑니다.
+          오늘의 근력 세트와 러닝 페이스를 한눈에 확인하고, 무리한 볼륨 대신 내
+          수준에 맞는 단계로 차분히 이어갑니다.
         </p>
 
         {deleted && (
@@ -104,8 +105,8 @@ export function SignInCard() {
 
       <footer className="space-y-2 border-t border-border pt-4 text-xs text-muted">
         <p>
-          건강검진·혈액수치·인바디 등 민감 의료정보는 수집하거나 저장하지 않으며
-          순수 운동·달리기 기록만 계정별로 격리 보관합니다.
+          건강검진·혈액 수치·체성분 등 민감한 의료정보는 다루지 않으며, 사용자가
+          직접 기록한 운동 데이터(근력·러닝)만 계정별로 안전하게 보관합니다.
         </p>
         <div>
           <Link href="/privacy" className="underline underline-offset-4">

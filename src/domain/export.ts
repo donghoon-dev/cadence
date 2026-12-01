@@ -133,7 +133,7 @@ export function formatWorkoutsMarkdown(params: {
   const prefs = resolvePreferences(programState);
 
   const lines: string[] = [
-    "# Cadence 운동 · 러닝 요약 리포트",
+    "# Cadence 운동 요약 리포트",
     "",
     `- 내보낸 날짜: ${exportedOn}`,
     `- 러닝 주기: ${programState.runCycleWeek}주차 (다음 포인트: ${
@@ -191,9 +191,9 @@ export function formatWorkoutsMarkdown(params: {
     lines.push(`- **${metricLabels[metric]}**: ${formatted} (${best.achievedOn})`);
   }
 
-  lines.push("", "## 3. 달리기 기록", "");
+  lines.push("", "## 3. 러닝 기록", "");
   if (runningLogs.length === 0) {
-    lines.push("- 기록된 달리기가 없습니다.");
+    lines.push("- 기록된 러닝이 없습니다.");
   } else {
     lines.push("| 날짜 | 유형 | 거리 | 시간 | 페이스 | 케이던스 | 심박(회복) |");
     lines.push("|---|---|---|---|---|---|---|");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { formatDuration } from "@/domain";
 import { useWakeLock } from "@/hooks/use-wake-lock";
 
 interface SidePlankTimerProps {
@@ -79,12 +80,10 @@ export function SidePlankTimer({
             버티기 카운트다운 · 좌/우 각 {holdSec}초
           </p>
           <p className="mt-0.5 font-mono text-2xl font-semibold tabular-nums">
-            {phase === "idle" && `0:${String(holdSec).padStart(2, "0")}`}
-            {phase === "left" &&
-              `왼쪽 0:${String(secondsLeft).padStart(2, "0")}`}
+            {phase === "idle" && formatDuration(holdSec)}
+            {phase === "left" && `왼쪽 ${formatDuration(secondsLeft)}`}
             {phase === "switch" && "왼쪽 완료 · 반대쪽 준비"}
-            {phase === "right" &&
-              `오른쪽 0:${String(secondsLeft).padStart(2, "0")}`}
+            {phase === "right" && `오른쪽 ${formatDuration(secondsLeft)}`}
             {phase === "done" && "좌·우 모두 완료"}
           </p>
         </div>

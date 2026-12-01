@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Cadence — 일정한 리듬의 근력·러닝 루틴",
     short_name: "Cadence",
     description:
-      "매일·매주 무리하지 않고 일정한 리듬으로 이어가는 맨몸 근력·코어 + 달리기 루틴 모바일 PWA",
+      "매일·매주 내 호흡에 맞춰 일정한 리듬으로 이어가는 근력·코어 및 러닝 루틴 모바일 PWA",
     id: "/",
     start_url: "/today",
     scope: "/",

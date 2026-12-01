@@ -653,7 +653,7 @@ export function TodayView() {
                       >
                         <span className="text-[11px] opacity-80">
                           {setItem.setNo}세트
-                          {setItem.isMaxTwoRirSet ? " · 2RIR" : ""}
+                          {setItem.isMaxTwoRirSet ? " · 여유 2" : ""}
                         </span>
                         <span className="mt-0.5 font-mono text-sm">
                           {unitText}
@@ -956,7 +956,7 @@ export function TodayView() {
               >
                 {showOptionalRunSheet
                   ? "선택 조깅 기록 닫기"
-                  : "편한 달리기 기록 남기기"}
+                  : "편한 조깅 기록하기"}
               </button>
             </div>
           )}

@@ -176,7 +176,7 @@ export function ProgramView() {
     <div className="mx-auto max-w-md space-y-5 px-4 pt-5 pb-32">
       <header>
         <p className="text-xs font-medium tracking-wide text-muted uppercase">
-          Cadence · Program &amp; Schedule
+          Cadence · 루틴 설계
         </p>
         <h1 className="mt-0.5 text-xl font-semibold tracking-tight">
           맞춤 루틴 · 단계 사다리

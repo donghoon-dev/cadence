@@ -570,7 +570,7 @@ describe("Cadence Domain Engine — PR Detection & Baseline Seeds", () => {
       sets: [],
       runningLogs: baselineRuns,
     });
-    expect(md).toContain("# Cadence 운동 · 러닝 요약 리포트");
+    expect(md).toContain("# Cadence 운동 요약 리포트");
     expect(md).toContain("49:32");
     expect(md).toContain("23:26");
   });

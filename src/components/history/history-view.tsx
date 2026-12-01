@@ -266,7 +266,7 @@ export function HistoryView() {
     <div className="mx-auto max-w-md space-y-5 px-4 pt-5 pb-32">
       <header>
         <p className="text-xs font-medium tracking-wide text-muted uppercase">
-          Cadence · History
+          Cadence · 운동 기록
         </p>
         <h1 className="mt-0.5 text-xl font-semibold tracking-tight">
           수행 기록 및 최고 기록
@@ -429,43 +429,51 @@ export function HistoryView() {
           </p>
         )}
 
-        <ul className="mt-3 space-y-2">
-          {orderedRuns.map((run) => (
-            <li
-              key={run.id}
-              className="rounded-xl border border-border bg-background/70 p-3 text-xs"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-muted">{run.date}</span>
-                  <span className="font-semibold text-foreground">
-                    {run.distanceKm}km · {formatDuration(run.durationSec)}
-                  </span>
-                  {run.isPr && (
-                    <span className="rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-foreground">
-                      PR
+        {orderedRuns.length === 0 ? (
+          <p className="mt-3 rounded-xl bg-background/70 px-3 py-4 text-center text-xs text-muted">
+            아직 저장된 러닝 기록이 없어요. 오늘 탭에서 첫 러닝을 기록해 보세요.
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {orderedRuns.map((run) => (
+              <li
+                key={run.id}
+                className="rounded-xl border border-border bg-background/70 p-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-muted">{run.date}</span>
+                    <span className="font-semibold text-foreground">
+                      {run.distanceKm}km · {formatDuration(run.durationSec)}
                     </span>
+                    {run.isPr && (
+                      <span className="rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-foreground">
+                        PR
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono font-semibold">
+                    {formatPace(run.paceSecKm)}
+                  </span>
+                </div>
+
+                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
+                  {run.cadenceSpm && <span>케이던스 {run.cadenceSpm}spm</span>}
+                  {run.avgHr && <span>평균 심박 {run.avgHr}bpm</span>}
+                  {run.hrDrop1Min && (
+                    <span>1분 회복 -{run.hrDrop1Min}bpm</span>
+                  )}
+                  {run.split5kSec && (
+                    <span>5km 구간 {formatDuration(run.split5kSec)}</span>
                   )}
                 </div>
-                <span className="font-mono font-semibold">
-                  {formatPace(run.paceSecKm)}
-                </span>
-              </div>
-
-              <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
-                {run.cadenceSpm && <span>케이던스 {run.cadenceSpm}spm</span>}
-                {run.avgHr && <span>평균 심박 {run.avgHr}bpm</span>}
-                {run.hrDrop1Min && <span>1분 회복 -{run.hrDrop1Min}bpm</span>}
-                {run.split5kSec && (
-                  <span>5km 구간 {formatDuration(run.split5kSec)}</span>
+                {run.notes && (
+                  <p className="mt-1 text-[11px] text-muted">{run.notes}</p>
                 )}
-              </div>
-              {run.notes && (
-                <p className="mt-1 text-[11px] text-muted">{run.notes}</p>
-              )}
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* Upper-Body Trend */}
@@ -493,8 +501,8 @@ export function HistoryView() {
       <section className="rounded-2xl border border-border bg-surface p-4">
         <h2 className="text-sm font-semibold">데이터 내보내기</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          로컬 건강 아카이브 점검이나 외부 분석에 바로 활용할 수 있도록 CSV 또는
-          Markdown 형식으로 내보냅니다.
+          개인 백업이나 스프레드시트·외부 코칭 분석에 활용할 수 있도록 운동
+          기록을 CSV 또는 Markdown 파일로 내보냅니다.
         </p>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -574,8 +582,8 @@ export function HistoryView() {
         {showDeleteConfirm && store.account.signedIn && (
           <div className="mt-3 space-y-2.5 rounded-xl bg-warning-bg p-3 text-warning-fg">
             <p>
-              실행하면 Cadence에 저장된 모든 근력·러닝·최고 기록이 즉시 영구 삭제되며
-              복구할 수 없어요.
+              실행하면 Cadence에 저장된 모든 운동 데이터(근력·러닝 기록, 최고
+              기록, 루틴 설정)가 즉시 영구 삭제되며 복구할 수 없어요.
             </p>
             <label className="flex items-center gap-2">
               <input

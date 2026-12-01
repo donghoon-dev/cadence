@@ -190,7 +190,7 @@ export function OnboardingCard({ todayIso, onComplete }: OnboardingCardProps) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-medium tracking-wide text-muted uppercase">
-              Cadence · Personal Setup
+              Cadence · 맞춤 설정
             </p>
             <h2 className="mt-0.5 text-lg font-semibold tracking-tight">
               1분 루틴 맞춤 설정
