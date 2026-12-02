@@ -45,13 +45,15 @@ export function exportDailySummariesCsv(
     for (const ex of STRENGTH_KEYS) {
       const s = summarizeStrengthDay(dt, ex, sets, durations);
       if (s.totalReps <= 0) continue;
-      const breakdown = s.sets.map((item) => item.reps).join("+");
+      const breakdown = s.isTotalOnly
+        ? "total"
+        : s.sets.map((item) => item.reps).join("+");
       rows.push(
         [
           escapeCsvCell(dt),
           escapeCsvCell(ACTIVITY_META[ex].label),
           escapeCsvCell(s.totalReps),
-          escapeCsvCell(s.setCount),
+          escapeCsvCell(s.isTotalOnly ? "" : s.setCount),
           "",
           escapeCsvCell(s.durationSec > 0 ? s.durationSec : ""),
           escapeCsvCell(s.durationSec > 0 ? formatDuration(s.durationSec) : ""),
@@ -74,8 +76,10 @@ export function exportDailySummariesCsv(
           "",
           escapeCsvCell(r.runCount),
           escapeCsvCell(r.totalDistanceKm),
-          escapeCsvCell(r.totalDurationSec),
-          escapeCsvCell(formatDuration(r.totalDurationSec)),
+          escapeCsvCell(r.totalDurationSec > 0 ? r.totalDurationSec : ""),
+          escapeCsvCell(
+            r.totalDurationSec > 0 ? formatDuration(r.totalDurationSec) : "",
+          ),
           escapeCsvCell(
             r.avgPaceSecKm !== null ? formatPace(r.avgPaceSecKm) : "",
           ),
@@ -140,8 +144,9 @@ export function exportSummaryMarkdown(
       for (const ex of STRENGTH_KEYS) {
         const s = summarizeStrengthDay(dt, ex, sets, durations);
         if (s.totalReps > 0) {
+          const detail = s.isTotalOnly ? "총합 기록" : `${s.setCount}세트`;
           chunks.push(
-            `${ACTIVITY_META[ex].label} ${s.totalReps}개 (${s.setCount}세트${
+            `${ACTIVITY_META[ex].label} ${s.totalReps}개 (${detail}${
               s.durationSec > 0 ? ` · ${formatDuration(s.durationSec)}` : ""
             })`,
           );
@@ -149,11 +154,15 @@ export function exportSummaryMarkdown(
       }
       const r = summarizeRunDay(dt, runs);
       if (r.totalDistanceKm > 0) {
-        chunks.push(
-          `달리기 ${r.totalDistanceKm}km (${formatDuration(r.totalDurationSec)}${
-            r.avgPaceSecKm !== null ? ` · ${formatPace(r.avgPaceSecKm)}` : ""
-          })`,
-        );
+        const runDetail =
+          r.totalDurationSec > 0
+            ? ` (${formatDuration(r.totalDurationSec)}${
+                r.avgPaceSecKm !== null
+                  ? ` · ${formatPace(r.avgPaceSecKm)}`
+                  : ""
+              })`
+            : "";
+        chunks.push(`달리기 ${r.totalDistanceKm}km${runDetail}`);
       }
       if (chunks.length > 0) {
         lines.push(`- **${dt}**: ${chunks.join(" / ")}`);

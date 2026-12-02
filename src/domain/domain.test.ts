@@ -71,6 +71,7 @@ describe("cumulative strength & running delta engine", () => {
       exercise: "pushup",
       setNo: 1,
       reps: 20,
+      entryKind: "set",
     },
     {
       id: "s2",
@@ -79,6 +80,7 @@ describe("cumulative strength & running delta engine", () => {
       exercise: "pushup",
       setNo: 2,
       reps: 25,
+      entryKind: "set",
     },
     {
       id: "s3",
@@ -87,6 +89,7 @@ describe("cumulative strength & running delta engine", () => {
       exercise: "pushup",
       setNo: 1,
       reps: 20,
+      entryKind: "set",
     },
     {
       id: "s4",
@@ -95,6 +98,7 @@ describe("cumulative strength & running delta engine", () => {
       exercise: "pushup",
       setNo: 2,
       reps: 20,
+      entryKind: "set",
     },
     {
       id: "s5",
@@ -103,6 +107,7 @@ describe("cumulative strength & running delta engine", () => {
       exercise: "pushup",
       setNo: 3,
       reps: 15,
+      entryKind: "set",
     },
     {
       id: "s6",
@@ -111,6 +116,7 @@ describe("cumulative strength & running delta engine", () => {
       exercise: "pullup",
       setNo: 1,
       reps: 8,
+      entryKind: "set",
     },
   ];
 
@@ -263,5 +269,65 @@ describe("cumulative strength & running delta engine", () => {
     expect(md).toContain("# Cadence 운동 기록 요약 (2026-12-02)");
     expect(md).toContain("**팔굽혀펴기**: 총 100개");
     expect(md).toContain("**달리기**: 총 11km");
+  });
+
+  it("handles retroactive total-only strength logs without skewing single-set PR", () => {
+    const setsWithTotal: WorkoutSet[] = [
+      ...sampleSets,
+      {
+        id: "s-total",
+        sessionId: "sess-4",
+        date: "2026-12-03",
+        exercise: "pushup",
+        setNo: 1,
+        reps: 100,
+        entryKind: "total",
+      },
+    ];
+
+    const series = computeActivitySeries("pushup", setsWithTotal, [], []);
+    expect(series.bestDailyValue).toBe(100);
+    expect(series.bestSingleSetReps).toBe(25);
+    expect(series.pointsChronological[2]?.isTotalOnly).toBe(true);
+
+    const overview = summarizeDateOverview("2026-12-03", setsWithTotal, [], []);
+    expect(overview.items[0]?.secondaryText).toBe("총합 기록");
+
+    const md = exportSummaryMarkdown("2026-12-03", setsWithTotal, [], []);
+    expect(md).toContain("팔굽혀펴기 100개 (총합 기록)");
+  });
+
+  it("handles untimed running logs gracefully in deltas, series, and exports", () => {
+    const runsWithUntimed: RunningLog[] = [
+      ...sampleRuns,
+      {
+        id: "r3",
+        sessionId: null,
+        date: "2026-12-03",
+        distanceKm: 7.5,
+        durationSec: 0,
+        paceSecKm: null,
+        notes: null,
+      },
+    ];
+
+    const delta = computeRunDelta("2026-12-03", runsWithUntimed);
+    expect(delta.todayDistanceKm).toBe(7.5);
+    expect(delta.todayDurationSec).toBe(0);
+    expect(delta.todayPaceSecKm).toBeNull();
+    expect(delta.distanceDeltaKm).toBe(1.5);
+    expect(delta.paceDeltaSecKm).toBeNull();
+    expect(delta.isNewDistanceBest).toBe(true);
+
+    const series = computeActivitySeries("run", [], [], runsWithUntimed);
+    expect(series.bestDailyValue).toBe(7.5);
+    expect(series.bestPaceSecKm).toBe(320);
+
+    const overview = summarizeDateOverview("2026-12-03", [], [], runsWithUntimed);
+    expect(overview.items[0]?.primaryText).toBe("7.5km");
+    expect(overview.items[0]?.secondaryText).toBeNull();
+
+    const csv = exportDailySummariesCsv([], [], runsWithUntimed);
+    expect(csv).toContain("2026-12-03,달리기,,1,7.5,,,,");
   });
 });

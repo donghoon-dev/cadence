@@ -39,7 +39,7 @@ export const ACTIVITY_META: {
     label: "팔굽혀펴기",
     kind: "strength",
     unit: "개",
-    quickIncrements: [5, 10, 15, 20],
+    quickIncrements: [5, 10, 20, 50],
     defaultRestSec: 60,
   },
   squat: {
@@ -47,7 +47,7 @@ export const ACTIVITY_META: {
     label: "스쿼트",
     kind: "strength",
     unit: "개",
-    quickIncrements: [10, 15, 20, 30],
+    quickIncrements: [5, 10, 20, 50],
     defaultRestSec: 60,
   },
   pullup: {
@@ -55,7 +55,7 @@ export const ACTIVITY_META: {
     label: "풀업",
     kind: "strength",
     unit: "개",
-    quickIncrements: [3, 5, 8, 10],
+    quickIncrements: [1, 3, 5, 10],
     defaultRestSec: 90,
   },
   run: {
@@ -115,6 +115,10 @@ export const workoutSessionSchema = z.object({
 
 export type WorkoutSession = z.infer<typeof workoutSessionSchema>;
 
+export const WORKOUT_ENTRY_KINDS = ["set", "total"] as const;
+export type WorkoutEntryKind = (typeof WORKOUT_ENTRY_KINDS)[number];
+export const workoutEntryKindSchema = z.enum(WORKOUT_ENTRY_KINDS);
+
 export const workoutSetSchema = z.object({
   id: z.string(),
   sessionId: z.string(),
@@ -122,6 +126,7 @@ export const workoutSetSchema = z.object({
   exercise: strengthKeySchema,
   setNo: z.number().int().min(1).max(500),
   reps: z.number().int().min(1).max(5000),
+  entryKind: workoutEntryKindSchema.default("set"),
 });
 
 export type WorkoutSet = z.infer<typeof workoutSetSchema>;
@@ -139,8 +144,8 @@ export const runningLogSchema = z.object({
   sessionId: z.string().nullable().default(null),
   date: isoDateSchema,
   distanceKm: z.number().positive().max(100),
-  durationSec: z.number().int().positive().max(36000),
-  paceSecKm: z.number().int().positive().max(3600),
+  durationSec: z.number().int().min(0).max(36000),
+  paceSecKm: z.number().int().min(1).max(3600).nullable().default(null),
   notes: z.string().nullable().default(null),
 });
 

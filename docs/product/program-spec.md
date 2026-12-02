@@ -4,24 +4,26 @@
 
 ## 1. Supported Movements
 
-| Key | Korean Label | Primary Metric | Quick Presets | Default Rest |
+| Key | Korean Label | Primary Metric | Composer Quick Chips | Default Rest |
 |---|---|---|---|---|
-| `pushup` | 팔굽혀펴기 | Reps (`개`) + optional Duration (`초`) | `+5`, `+10`, `+15`, `+20`, custom | `60s` (`01:00`) |
-| `squat` | 스쿼트 | Reps (`개`) + optional Duration (`초`) | `+10`, `+15`, `+20`, `+30`, custom | `60s` (`01:00`) |
-| `pullup` | 풀업 | Reps (`개`) + optional Duration (`초`) | `+3`, `+5`, `+8`, `+10`, custom | `90s` (`01:30`) |
-| `run` | 달리기 | Distance (`km`) + Duration (`초`) → Pace (`/km`) | `3km`, `5km`, `7km`, `10km` | — |
+| `pushup` | 팔굽혀펴기 | Reps (`개`) + optional Duration (`초`) | `+5`, `+10`, `+20`, `+50` + `−/+` & direct input | `60s` (`01:00`) |
+| `squat` | 스쿼트 | Reps (`개`) + optional Duration (`초`) | `+5`, `+10`, `+20`, `+50` + `−/+` & direct input | `60s` (`01:00`) |
+| `pullup` | 풀업 | Reps (`개`) + optional Duration (`초`) | `+1`, `+3`, `+5`, `+10` + `−/+` & direct input | `90s` (`01:30`) |
+| `run` | 달리기 | Distance (`km`) + optional Duration (`초`) → Pace (`/km`) | `3km`, `5km`, `7km`, `10km` | — |
 
 Legacy `split_squat` rows in local storage or `cadence.workout_sets` normalize automatically to `squat`.
 
 ## 2. Daily Accumulation Rules
 
 - **Strength (`pushup`, `squat`, `pullup`)**:
-  - Every quick-add tap appends a numbered set (`1..500`, `1..5000` reps) for `(date, exercise)`.
-  - `todayReps` is the sum of all sets logged on `date` for `exercise`.
+  - **Set Composer (`세트 기록`)**: Tapping quick-add chips (`+5`, `+10`, `+20`, `+50`) accumulates into a draft counter first (e.g., `+20` twice → `40개`), then tapping `기록` commits that draft as **1 set** (`entryKind = "set"`, persisted with `variation = "standard"`). Includes a 1-tap repeat shortcut for the previous set.
+  - **Retroactive / Total-Only Mode (`총합 기록`)**: Lets users log or replace a day's total reps in one step (`entryKind = "total"`, persisted with `variation = "total"`) without creating artificial sets or skewing `단일 세트 최고` PRs.
+  - `todayReps` is the sum of all logged entries on `date` for `exercise`.
   - Deleting or editing any set renumbers remaining sets `1..N` deterministically.
-  - `durationSec` (`0..86400`) is stored per `(date, exercise)` in `cadence.exercise_durations`, accumulated either via the live workout stopwatch (holding Screen Wake Lock) or manual `분:초` entry.
+  - `durationSec` (`0..86400`) is optional and stored per `(date, exercise)` in `cadence.exercise_durations`, accumulated either via the live workout stopwatch (holding Screen Wake Lock) or manual `분:초` entry with `+5/+10/+15/+30분` quick buttons.
 - **Running (`run`)**:
-  - Multiple runs on the same `date` sum into `totalDistanceKm` and `totalDurationSec`, with `avgPaceSecKm = round(totalDurationSec / totalDistanceKm)`.
+  - Duration is **optional** (`durationSec = 0`, `paceSecKm = null` when omitted) so users can log distance-only runs retroactively when they forget to start a timer.
+  - Multiple runs on the same `date` sum into `totalDistanceKm` and `totalDurationSec`, with `avgPaceSecKm` calculated across timed runs (`durationSec > 0`).
 
 ## 3. Comparison & Delta Baselines ("늘었는지 줄었는지")
 

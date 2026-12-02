@@ -24,6 +24,7 @@ export interface StrengthDaySummary {
   exercise: StrengthKey;
   totalReps: number;
   setCount: number;
+  isTotalOnly: boolean;
   durationSec: number;
   sets: WorkoutSet[];
 }
@@ -38,6 +39,9 @@ export function summarizeStrengthDay(
     .filter((s) => s.date === date && s.exercise === exercise && s.reps > 0)
     .sort((a, b) => a.setNo - b.setNo);
   const totalReps = matchingSets.reduce((acc, s) => acc + s.reps, 0);
+  const isTotalOnly =
+    matchingSets.length > 0 &&
+    matchingSets.every((s) => s.entryKind === "total");
   const durationEntry = durations.find(
     (d) => d.date === date && d.exercise === exercise,
   );
@@ -46,6 +50,7 @@ export function summarizeStrengthDay(
     exercise,
     totalReps,
     setCount: matchingSets.length,
+    isTotalOnly,
     durationSec: durationEntry?.durationSec ?? 0,
     sets: matchingSets,
   };
@@ -69,12 +74,20 @@ export function summarizeRunDay(
     matchingRuns.reduce((acc, r) => acc + r.distanceKm, 0),
   );
   const totalDurationSec = matchingRuns.reduce(
-    (acc, r) => acc + r.durationSec,
+    (acc, r) => acc + Math.max(0, r.durationSec),
     0,
   );
+  let timedKm = 0;
+  let timedSec = 0;
+  for (const r of matchingRuns) {
+    if (r.durationSec > 0) {
+      timedKm += r.distanceKm;
+      timedSec += r.durationSec;
+    }
+  }
   const avgPaceSecKm =
-    totalDistanceKm > 0
-      ? Math.max(1, Math.round(totalDurationSec / totalDistanceKm))
+    timedKm > 0 && timedSec > 0
+      ? Math.max(1, Math.min(3600, Math.round(timedSec / timedKm)))
       : null;
 
   return {
@@ -196,13 +209,24 @@ export function computeRunDelta(
   targetDate: string,
   runs: RunningLog[],
 ): RunDeltaSummary {
-  const byDate = new Map<string, { km: number; sec: number }>();
+  const byDate = new Map<
+    string,
+    { km: number; sec: number; timedKm: number; timedSec: number }
+  >();
   for (const r of runs) {
     if (r.distanceKm <= 0) continue;
-    const prev = byDate.get(r.date) ?? { km: 0, sec: 0 };
+    const prev = byDate.get(r.date) ?? {
+      km: 0,
+      sec: 0,
+      timedKm: 0,
+      timedSec: 0,
+    };
+    const hasTime = r.durationSec > 0;
     byDate.set(r.date, {
       km: roundKm(prev.km + r.distanceKm),
-      sec: prev.sec + r.durationSec,
+      sec: prev.sec + Math.max(0, r.durationSec),
+      timedKm: prev.timedKm + (hasTime ? r.distanceKm : 0),
+      timedSec: prev.timedSec + (hasTime ? r.durationSec : 0),
     });
   }
 
@@ -223,12 +247,13 @@ export function computeRunDelta(
     }
   }
 
-  const prevAgg = previousDate !== null ? (byDate.get(previousDate) ?? null) : null;
+  const prevAgg =
+    previousDate !== null ? (byDate.get(previousDate) ?? null) : null;
   const previousDistanceKm = prevAgg ? prevAgg.km : null;
   const previousDurationSec = prevAgg ? prevAgg.sec : null;
   const previousPaceSecKm =
-    prevAgg && prevAgg.km > 0
-      ? Math.max(1, Math.round(prevAgg.sec / prevAgg.km))
+    prevAgg && prevAgg.timedKm > 0 && prevAgg.timedSec > 0
+      ? Math.max(1, Math.min(3600, Math.round(prevAgg.timedSec / prevAgg.timedKm)))
       : null;
 
   const distanceDeltaKm =
@@ -237,7 +262,9 @@ export function computeRunDelta(
       : null;
 
   const durationDeltaSec =
-    todaySummary.totalDurationSec > 0 && previousDurationSec !== null
+    todaySummary.totalDurationSec > 0 &&
+    previousDurationSec !== null &&
+    previousDurationSec > 0
       ? todaySummary.totalDurationSec - previousDurationSec
       : null;
 
@@ -452,6 +479,7 @@ export interface ActivityDayPoint {
   date: string;
   value: number; // reps for strength, km for run
   entryCount: number; // sets count or runs count
+  isTotalOnly: boolean;
   durationSec: number;
   paceSecKm: number | null;
   deltaFromPrev: number | null;
@@ -478,13 +506,25 @@ export function computeActivitySeries(
   runs: RunningLog[],
 ): ActivitySeriesSummary {
   if (activity === "run") {
-    const map = new Map<string, { km: number; sec: number; count: number }>();
+    const map = new Map<
+      string,
+      { km: number; sec: number; timedKm: number; timedSec: number; count: number }
+    >();
     for (const r of runs) {
       if (r.distanceKm <= 0) continue;
-      const prev = map.get(r.date) ?? { km: 0, sec: 0, count: 0 };
+      const prev = map.get(r.date) ?? {
+        km: 0,
+        sec: 0,
+        timedKm: 0,
+        timedSec: 0,
+        count: 0,
+      };
+      const hasTime = r.durationSec > 0;
       map.set(r.date, {
         km: roundKm(prev.km + r.distanceKm),
-        sec: prev.sec + r.durationSec,
+        sec: prev.sec + Math.max(0, r.durationSec),
+        timedKm: prev.timedKm + (hasTime ? r.distanceKm : 0),
+        timedSec: prev.timedSec + (hasTime ? r.durationSec : 0),
         count: prev.count + 1,
       });
     }
@@ -502,12 +542,18 @@ export function computeActivitySeries(
     for (const dt of sortedDates) {
       const entry = map.get(dt)!;
       const pace =
-        entry.km > 0 ? Math.max(1, Math.round(entry.sec / entry.km)) : null;
+        entry.timedKm > 0 && entry.timedSec > 0
+          ? Math.max(
+              1,
+              Math.min(3600, Math.round(entry.timedSec / entry.timedKm)),
+            )
+          : null;
       const delta = prevKm !== null ? roundKm(entry.km - prevKm) : null;
       points.push({
         date: dt,
         value: entry.km,
         entryCount: entry.count,
+        isTotalOnly: false,
         durationSec: entry.sec,
         paceSecKm: pace,
         deltaFromPrev: delta,
@@ -523,7 +569,7 @@ export function computeActivitySeries(
       }
       if (
         pace !== null &&
-        entry.km >= 1 &&
+        entry.timedKm >= 1 &&
         (bestPaceSecKm === null || pace < bestPaceSecKm)
       ) {
         bestPaceSecKm = pace;
@@ -547,17 +593,22 @@ export function computeActivitySeries(
   }
 
   // Strength activity
-  const map = new Map<string, { reps: number; count: number }>();
+  const map = new Map<
+    string,
+    { reps: number; count: number; allTotal: boolean }
+  >();
   let bestSingleSetReps: number | null = null;
 
   for (const s of sets) {
     if (s.exercise !== activity || s.reps <= 0) continue;
-    const prev = map.get(s.date) ?? { reps: 0, count: 0 };
+    const prev = map.get(s.date) ?? { reps: 0, count: 0, allTotal: true };
+    const isTotal = s.entryKind === "total";
     map.set(s.date, {
       reps: prev.reps + s.reps,
       count: prev.count + 1,
+      allTotal: prev.allTotal && isTotal,
     });
-    if (bestSingleSetReps === null || s.reps > bestSingleSetReps) {
+    if (!isTotal && (bestSingleSetReps === null || s.reps > bestSingleSetReps)) {
       bestSingleSetReps = s.reps;
     }
   }
@@ -585,6 +636,7 @@ export function computeActivitySeries(
       date: dt,
       value: entry.reps,
       entryCount: entry.count,
+      isTotalOnly: entry.allTotal,
       durationSec: dur,
       paceSecKm: null,
       deltaFromPrev: delta,
@@ -643,7 +695,9 @@ export function summarizeDateOverview(
     if (summary.totalReps > 0) {
       activeKeys.push(ex);
       totalDurationSec += summary.durationSec;
-      const parts: string[] = [`${summary.setCount}세트`];
+      const parts: string[] = [
+        summary.isTotalOnly ? "총합 기록" : `${summary.setCount}세트`,
+      ];
       if (summary.durationSec > 0) {
         parts.push(formatDurationCompact(summary.durationSec));
       }
@@ -660,7 +714,10 @@ export function summarizeDateOverview(
   if (runSummary.totalDistanceKm > 0) {
     activeKeys.push("run");
     totalDurationSec += runSummary.totalDurationSec;
-    const parts: string[] = [formatDurationCompact(runSummary.totalDurationSec)];
+    const parts: string[] = [];
+    if (runSummary.totalDurationSec > 0) {
+      parts.push(formatDurationCompact(runSummary.totalDurationSec));
+    }
     if (runSummary.avgPaceSecKm !== null) {
       parts.push(formatPace(runSummary.avgPaceSecKm));
     }
@@ -668,7 +725,7 @@ export function summarizeDateOverview(
       key: "run",
       label: ACTIVITY_META.run.label,
       primaryText: `${runSummary.totalDistanceKm}km`,
-      secondaryText: parts.join(" · "),
+      secondaryText: parts.length > 0 ? parts.join(" · ") : null,
     });
   }
 

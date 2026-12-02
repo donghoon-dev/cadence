@@ -2,6 +2,13 @@
 
 All notable changes to **Cadence** are documented here.
 
+## [0.4.1] — 2026-12-02
+
+### Changed
+- **Set Draft Composer (`세트 기록`)**: Quick-add chips (`+5`, `+10`, `+20`, `+50` / pullup `+1`, `+3`, `+5`, `+10`) now accumulate into a draft counter (`+20` × 2 → `40`) before committing 1 set on `기록`, paired with `−/+` steppers, direct numeric typing, and a 1-tap repeat shortcut for the previous set.
+- **Total-Only & Retroactive Logging (`총합 기록`)**: Added a dedicated total-only mode (`entryKind: "total"`, stored in `cadence.workout_sets.variation = 'total'`) so users can enter or edit a day's total reps without artificial sets or skewing single-set PRs, plus a native date picker on the date header and `?activity=` deep links from `/history`.
+- **Optional Time Everywhere**: Running logs now allow distance-only entries without duration (`durationSec = 0`, `paceSecKm = null`, backed by `supabase/migrations/20261202010000_optional_run_duration.sql`), and strength manual time entry includes `+5/+10/+15/+30분` quick buttons.
+
 ## [0.4.0] — 2026-12-02
 
 ### Changed

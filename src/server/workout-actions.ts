@@ -101,6 +101,7 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
         exercise: normalized,
         setNo: Number(row.set_no),
         reps,
+        entryKind: row.variation === "total" ? "total" : "set",
       },
     ];
   });
@@ -122,22 +123,25 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
 
   const runningLogs: RunningLog[] = (runsRes.data ?? []).flatMap((row) => {
     const km = Number(row.distance_km);
-    const sec = Number(row.duration_sec);
-    const pace = Number(row.pace_sec_km);
-    if (!Number.isFinite(km) || km <= 0 || !Number.isFinite(sec) || sec <= 0) {
+    const sec = Math.max(0, Math.round(Number(row.duration_sec ?? 0)));
+    const pace = Number(row.pace_sec_km ?? 0);
+    if (!Number.isFinite(km) || km <= 0 || !Number.isFinite(sec) || sec < 0) {
       return [];
     }
+    const paceSecKm =
+      sec > 0
+        ? Number.isFinite(pace) && pace > 0
+          ? Math.round(pace)
+          : Math.max(1, Math.min(3600, Math.round(sec / km)))
+        : null;
     return [
       {
         id: String(row.id),
         sessionId: row.session_id ? String(row.session_id) : null,
         date: String(row.date),
         distanceKm: km,
-        durationSec: Math.round(sec),
-        paceSecKm:
-          Number.isFinite(pace) && pace > 0
-            ? Math.round(pace)
-            : Math.max(1, Math.round(sec / km)),
+        durationSec: sec,
+        paceSecKm,
         notes: row.notes ? String(row.notes) : null,
       },
     ];
@@ -220,7 +224,7 @@ export async function replaceExerciseSetsForDateCloudAction(params: {
       session_id: sessionRow.id,
       date,
       exercise,
-      variation: "standard",
+      variation: s.entryKind === "total" ? "total" : "standard",
       set_no: idx + 1,
       reps: s.reps,
       hold_sec: null,
@@ -291,6 +295,12 @@ export async function insertRunningLogCloudAction(
     .select("id")
     .single();
 
+  const durationSec = Math.max(0, Math.round(log.durationSec));
+  const paceSecKm =
+    durationSec > 0 && log.paceSecKm !== null && log.paceSecKm > 0
+      ? log.paceSecKm
+      : 0;
+
   await supabase.from("running_logs").insert({
     ...(isValidUuid(log.id) ? { id: log.id } : {}),
     user_id: user.id,
@@ -298,8 +308,8 @@ export async function insertRunningLogCloudAction(
     date: log.date,
     run_type: "easy",
     distance_km: log.distanceKm,
-    duration_sec: log.durationSec,
-    pace_sec_km: log.paceSecKm,
+    duration_sec: durationSec,
+    pace_sec_km: paceSecKm,
     is_pr: false,
     notes: log.notes,
   });
@@ -315,13 +325,19 @@ export async function updateRunningLogCloudAction(
   } = await supabase.auth.getUser();
   if (!user) return;
 
+  const durationSec = Math.max(0, Math.round(log.durationSec));
+  const paceSecKm =
+    durationSec > 0 && log.paceSecKm !== null && log.paceSecKm > 0
+      ? log.paceSecKm
+      : 0;
+
   await supabase
     .from("running_logs")
     .update({
       date: log.date,
       distance_km: log.distanceKm,
-      duration_sec: log.durationSec,
-      pace_sec_km: log.paceSecKm,
+      duration_sec: durationSec,
+      pace_sec_km: paceSecKm,
       notes: log.notes,
     })
     .eq("id", log.id)

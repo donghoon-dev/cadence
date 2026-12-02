@@ -332,7 +332,7 @@ export function HistoryView() {
                 return (
                   <Link
                     key={pt.date}
-                    href={`/today?date=${pt.date}`}
+                    href={`/today?date=${pt.date}&activity=${selectedActivity}`}
                     className="flex h-full flex-1 flex-col items-center justify-end gap-1"
                   >
                     <span className="font-mono text-[10px] font-medium tabular-nums text-foreground">
@@ -398,12 +398,16 @@ export function HistoryView() {
                       </div>
                       <p className="mt-0.5 text-xs text-muted">
                         {selectedActivity === "run"
-                          ? `${formatDuration(pt.durationSec)}${
-                              pt.paceSecKm !== null
-                                ? ` · ${formatPace(pt.paceSecKm)}`
-                                : ""
-                            }`
-                          : `${pt.entryCount}세트${
+                          ? pt.durationSec > 0
+                            ? `${formatDuration(pt.durationSec)}${
+                                pt.paceSecKm !== null
+                                  ? ` · ${formatPace(pt.paceSecKm)}`
+                                  : ""
+                              }`
+                            : "시간 미입력"
+                          : `${
+                              pt.isTotalOnly ? "총합 기록" : `${pt.entryCount}세트`
+                            }${
                               pt.durationSec > 0
                                 ? ` · ${formatDurationCompact(pt.durationSec)}`
                                 : ""
@@ -412,7 +416,7 @@ export function HistoryView() {
                     </div>
 
                     <Link
-                      href={`/today?date=${pt.date}`}
+                      href={`/today?date=${pt.date}&activity=${selectedActivity}`}
                       className="flex min-h-[36px] shrink-0 items-center rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground"
                     >
                       수정
