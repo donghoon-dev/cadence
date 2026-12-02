@@ -4,7 +4,7 @@
 - **Current Version**: **`v0.4.1` (Set Composer, Total-Only & Retroactive Optional-Time Logging)**
 - **Production URL**: **https://cadence-coral-eta.vercel.app** (`main` push → Vercel `icn1` Seoul auto-deploy)
 - **Repository**: **https://github.com/donghoon-dev/cadence**
-- **Current Phase**: **`v0.4.1` Ready** — Upgraded `/today` with a **draft set composer** (accumulate `+20`, `+20` → `40` → tap `기록` to commit 1 set), a dedicated **`총합 기록` mode** for retroactive / daily-total-only logging (persisted via `variation = 'total'` without skewing single-set PRs), **optional running duration** (`supabase/migrations/20261202010000_optional_run_duration.sql`), 1-tap native date picker for past dates, and `+5/+10/+15/+30분` quick manual duration buttons.
+- **Current Phase**: **`v0.4.1` Ready / Deployed** — Upgraded `/today` with a **draft set composer** (accumulate `+20`, `+20` → `40` → tap `기록` to commit 1 set), a dedicated **`총합 기록` mode** for retroactive / daily-total-only logging (persisted via `variation = 'total'` without skewing single-set PRs), **optional running duration** (`supabase/migrations/20261202010000_optional_run_duration.sql`, applied on live Supabase), 1-tap native date picker for past dates, and `+5/+10/+15/+30분` quick manual duration buttons.
 
 ---
 
@@ -34,5 +34,4 @@
 
 ## 2. Prioritized Next Steps
 
-1. **Apply `20261202010000_optional_run_duration.sql` & Push `v0.4.1`**: Run the 8-line `cadence.running_logs` check relaxation in Supabase SQL Editor and push `main` to deploy to Vercel.
-2. **Daily Real-World Dogfooding**: Continue refining quick presets and chart/layout ergonomics from daily use.
+1. **Daily Real-World Dogfooding**: Continue refining quick presets, composer ergonomics, and chart/layout details from daily workouts.
