@@ -1,10 +1,5 @@
-import { Suspense } from "react";
-import { ProgramView } from "@/components/program/program-view";
+import { redirect } from "next/navigation";
 
-export default function ProgramPage() {
-  return (
-    <Suspense fallback={<div className="mx-auto max-w-md px-4 pt-6" />}>
-      <ProgramView />
-    </Suspense>
-  );
+export default function ProgramRedirectPage() {
+  redirect("/today");
 }

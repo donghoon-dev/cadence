@@ -2,499 +2,470 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
-  EXERCISE_CATALOG,
-  PERSONAL_RECORD_LABELS,
-  type PersonalRecordMetric,
-  addCalendarDays,
-  evaluateWeeklyVolumeGuardrail,
+  ACTIVITY_KEYS,
+  ACTIVITY_META,
+  type ActivityKey,
+  collectActiveDatesSet,
+  computeActivitySeries,
+  computeWeeklyComparison,
+  exportDailySummariesCsv,
+  exportSummaryMarkdown,
   formatDuration,
+  formatDurationCompact,
+  formatKoreanDateHeader,
   formatPace,
-  formatWorkoutsCsv,
-  formatWorkoutsMarkdown,
-  getDayOfWeekIndex,
-  parseDurationInput,
-  resolvePreferences,
-  sumWeeklyRunningKm,
+  formatShortMonthDay,
+  getMonthCalendarGrid,
+  summarizeDateOverview,
+  toIsoDate,
 } from "@/domain";
-import { RunLogSheet } from "@/components/today/run-log-sheet";
 import { createClient } from "@/lib/supabase/client";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
-import {
-  getMondayOfIsoWeek,
-  getTodayKstIso,
-  saveManualPersonalRecord,
-  useCadenceStore,
-} from "@/lib/workout-store";
+import { clearLocalStoreCache, useCadenceStore } from "@/lib/workout-store";
 import { deleteMyAccountCloudAction } from "@/server/workout-actions";
 
 const WEEKDAY_HEADERS = ["월", "화", "수", "목", "금", "토", "일"] as const;
 
-function shiftYearMonth(ym: string, deltaMonths: number): string {
-  const [y, m] = ym.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, (m ?? 1) - 1 + deltaMonths, 1));
-  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-
-function getDaysInYearMonth(ym: string): number {
-  const [y, m] = ym.split("-").map(Number);
-  return new Date(Date.UTC(y, m ?? 1, 0)).getUTCDate();
-}
-
-function triggerTextDownload(
-  filename: string,
-  content: string,
-  mimeType: string,
-): void {
-  const blob = new Blob([content], { type: mimeType });
+function downloadTextFile(filename: string, content: string, mime: string) {
+  if (typeof window === "undefined") return;
+  const blob = new Blob([content], { type: `${mime};charset=utf-8;` });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
 }
 
 export function HistoryView() {
   const router = useRouter();
   const store = useCadenceStore();
-  const todayIso = getTodayKstIso();
-  const userGoals = useMemo(
-    () => resolvePreferences(store.programState).goals,
-    [store.programState],
-  );
+  const now = new Date();
+  const todayIso = toIsoDate(now);
 
-  const [activeMonth, setActiveMonth] = useState<string>(todayIso.slice(0, 7));
-  const [selectedCalDate, setSelectedCalDate] = useState<string | null>(null);
+  const [selectedActivity, setSelectedActivity] =
+    useState<ActivityKey>("pushup");
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(8);
 
-  // Inline PR Editing
-  const [editingPrMetric, setEditingPrMetric] =
-    useState<PersonalRecordMetric | null>(null);
-  const [prInputDraft, setPrInputDraft] = useState<string>("");
-  const [prError, setPrError] = useState<string | null>(null);
+  const [calYear, setCalYear] = useState<number>(now.getFullYear());
+  const [calMonth0, setCalMonth0] = useState<number>(now.getMonth());
+  const [selectedCalDate, setSelectedCalDate] = useState<string>(todayIso);
 
-  // Inline Run Editing & Pagination
-  const [editingRunId, setEditingRunId] = useState<string | null>(null);
-  const [showAllRuns, setShowAllRuns] = useState(false);
-
-  const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [deleteChecked, setDeleteChecked] = useState(false);
+  const [confirmDeleteStep, setConfirmDeleteStep] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
 
-  // Calendar grid (Mon-first)
-  const calendarCells = useMemo(() => {
-    const firstIso = `${activeMonth}-01`;
-    const firstDow = getDayOfWeekIndex(firstIso);
-    const leadingBlanks = firstDow === 0 ? 6 : firstDow - 1;
-    const totalDays = getDaysInYearMonth(activeMonth);
-
-    const cells: Array<{
-      date: string | null;
-      dayNum: number | null;
-      hasStrength: boolean;
-      hasRun: boolean;
-      hasRestOverride: boolean;
-    }> = Array.from({ length: leadingBlanks }, () => ({
-      date: null,
-      dayNum: null,
-      hasStrength: false,
-      hasRun: false,
-      hasRestOverride: false,
-    }));
-
-    for (let d = 1; d <= totalDays; d += 1) {
-      const date = `${activeMonth}-${String(d).padStart(2, "0")}`;
-      const hasStrength =
-        store.sessions.some(
-          (s) =>
-            s.date === date &&
-            s.sessionType === "strength" &&
-            s.status === "completed",
-        ) || store.sets.some((s) => s.date === date);
-      const hasRun = store.runningLogs.some((r) => r.date === date);
-      const hasRestOverride = store.sessions.some(
-        (s) => s.date === date && s.sessionType === "rest_override",
-      );
-      cells.push({
-        date,
-        dayNum: d,
-        hasStrength,
-        hasRun,
-        hasRestOverride,
-      });
-    }
-    return cells;
-  }, [activeMonth, store.sessions, store.sets, store.runningLogs]);
-
-  const monthStats = useMemo(() => {
-    const activeDays = calendarCells.filter((c) => c.date !== null);
-    return {
-      strengthDays: activeDays.filter((c) => c.hasStrength).length,
-      runDays: activeDays.filter((c) => c.hasRun).length,
-      restOverrides: activeDays.filter((c) => c.hasRestOverride).length,
-    };
-  }, [calendarCells]);
-
-  // Personal Record Summary
-  const prSummary = useMemo(() => {
-    const best10k = store.personalRecords
-      .filter((r) => r.metric === "run_10k_sec")
-      .reduce<number | null>(
-        (min, r) => (min === null || r.valueNum < min ? r.valueNum : min),
-        null,
-      );
-    const best5k = store.personalRecords
-      .filter((r) => r.metric === "run_5k_sec")
-      .reduce<number | null>(
-        (min, r) => (min === null || r.valueNum < min ? r.valueNum : min),
-        null,
-      );
-    const bestPullup = store.personalRecords
-      .filter((r) => r.metric === "pullup_max_reps")
-      .reduce<number | null>(
-        (max, r) => (max === null || r.valueNum > max ? r.valueNum : max),
-        null,
-      );
-    const bestPushup = store.personalRecords
-      .filter((r) => r.metric === "pushup_max_reps")
-      .reduce<number | null>(
-        (max, r) => (max === null || r.valueNum > max ? r.valueNum : max),
-        null,
-      );
-    return { best10k, best5k, bestPullup, bestPushup };
-  }, [store.personalRecords]);
-
-  function handleOpenPrEditor(metric: PersonalRecordMetric) {
-    setPrError(null);
-    if (editingPrMetric === metric) {
-      setEditingPrMetric(null);
-      return;
-    }
-    setEditingPrMetric(metric);
-    if (metric === "run_10k_sec") {
-      setPrInputDraft(prSummary.best10k ? formatDuration(prSummary.best10k) : "");
-    } else if (metric === "run_5k_sec") {
-      setPrInputDraft(prSummary.best5k ? formatDuration(prSummary.best5k) : "");
-    } else if (metric === "pullup_max_reps") {
-      setPrInputDraft(prSummary.bestPullup ? String(prSummary.bestPullup) : "");
-    } else {
-      setPrInputDraft(prSummary.bestPushup ? String(prSummary.bestPushup) : "");
-    }
-  }
-
-  function handleSavePr(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingPrMetric) return;
-    setPrError(null);
-
-    const trimmed = prInputDraft.trim();
-    if (!trimmed) {
-      saveManualPersonalRecord(editingPrMetric, null);
-      setEditingPrMetric(null);
-      return;
-    }
-
-    const meta = PERSONAL_RECORD_LABELS[editingPrMetric];
-    if (meta.unit === "time") {
-      const sec = parseDurationInput(trimmed);
-      if (sec === null || sec < 300 || sec > 14400) {
-        setPrError("분:초 형식(예: 48:11 또는 23:20)으로 입력해 주세요.");
-        return;
-      }
-      saveManualPersonalRecord(editingPrMetric, sec);
-      setEditingPrMetric(null);
-      return;
-    }
-
-    const reps = Math.trunc(Number(trimmed));
-    if (!Number.isFinite(reps) || reps < 0 || reps > 300) {
-      setPrError("0~300 사이의 횟수를 입력해 주세요.");
-      return;
-    }
-    saveManualPersonalRecord(editingPrMetric, reps > 0 ? reps : null);
-    setEditingPrMetric(null);
-  }
-
-  // Weekly running volume vs +10% guide
-  const volumeStatus = useMemo(() => {
-    const monday = getMondayOfIsoWeek(todayIso);
-    const sunday = addCalendarDays(monday, 6);
-    const prevMonday = addCalendarDays(monday, -7);
-    const prevSunday = addCalendarDays(monday, -1);
-
-    const thisWeekKm = sumWeeklyRunningKm(store.runningLogs, monday, sunday);
-    const prevWeekKm = sumWeeklyRunningKm(
-      store.runningLogs,
-      prevMonday,
-      prevSunday,
-    );
-    return evaluateWeeklyVolumeGuardrail(
-      thisWeekKm,
-      prevWeekKm > 0 ? prevWeekKm : null,
-    );
-  }, [store.runningLogs, todayIso]);
-
-  const orderedRuns = useMemo(
-    () => [...store.runningLogs].sort((a, b) => b.date.localeCompare(a.date)),
-    [store.runningLogs],
+  const weekly = computeWeeklyComparison(
+    todayIso,
+    store.sets,
+    store.durations,
+    store.runningLogs,
   );
-  const visibleRuns = showAllRuns ? orderedRuns : orderedRuns.slice(0, 5);
 
-  const selectedDaySummary = useMemo(() => {
-    if (!selectedCalDate) return null;
-    const daySets = store.sets.filter((s) => s.date === selectedCalDate);
-    const dayRuns = store.runningLogs.filter((r) => r.date === selectedCalDate);
-    const isRestOverride = store.sessions.some(
-      (s) => s.date === selectedCalDate && s.sessionType === "rest_override",
-    );
+  const series = computeActivitySeries(
+    selectedActivity,
+    store.sets,
+    store.durations,
+    store.runningLogs,
+  );
 
-    const exerciseSummary = Array.from(
-      new Set(daySets.map((s) => s.exercise)),
-    ).map((ex) => {
-      const count = daySets.filter((s) => s.exercise === ex).length;
-      return `${EXERCISE_CATALOG[ex].label} ${count}세트`;
-    });
+  const chartPoints = series.pointsChronological.slice(-10);
+  const maxChartVal = Math.max(
+    1,
+    ...chartPoints.map((pt) => pt.value),
+  );
+  const recentReversed = [...series.pointsChronological].reverse();
 
-    return {
-      date: selectedCalDate,
-      exerciseSummary,
-      dayRuns,
-      isRestOverride,
-    };
-  }, [selectedCalDate, store.sets, store.runningLogs, store.sessions]);
+  const calendarCells = getMonthCalendarGrid(calYear, calMonth0);
+  const activeDatesSet = collectActiveDatesSet(store.sets, store.runningLogs);
+  const monthPrefix = `${calYear}-${String(calMonth0 + 1).padStart(2, "0")}-`;
+  const activeDaysInMonth = Array.from(activeDatesSet).filter((d) =>
+    d.startsWith(monthPrefix),
+  ).length;
 
-  function handleExportCsv() {
-    const csv = formatWorkoutsCsv(store.sets, store.runningLogs);
-    triggerTextDownload(
-      `cadence-workouts-${todayIso}.csv`,
-      csv,
-      "text/csv;charset=utf-8",
-    );
-  }
+  const selectedDateOverview = summarizeDateOverview(
+    selectedCalDate,
+    store.sets,
+    store.durations,
+    store.runningLogs,
+  );
 
-  function handleExportMarkdown() {
-    const md = formatWorkoutsMarkdown({
-      exportedOn: todayIso,
-      programState: store.programState,
-      personalRecords: store.personalRecords,
-      sessions: store.sessions,
-      sets: store.sets,
-      runningLogs: store.runningLogs,
-    });
-    triggerTextDownload(
-      `cadence-summary-${todayIso}.md`,
-      md,
-      "text/markdown;charset=utf-8",
-    );
-  }
-
-  async function handleCopyMarkdown() {
-    const md = formatWorkoutsMarkdown({
-      exportedOn: todayIso,
-      programState: store.programState,
-      personalRecords: store.personalRecords,
-      sessions: store.sessions,
-      sets: store.sets,
-      runningLogs: store.runningLogs,
-    });
-    try {
-      await navigator.clipboard.writeText(md);
-      setCopiedNotice("클립보드에 복사했어요.");
-      window.setTimeout(() => setCopiedNotice(null), 2500);
-    } catch {
-      setCopiedNotice("파일 다운로드를 이용해 주세요.");
-    }
+  function stepMonth(delta: number) {
+    const dt = new Date(calYear, calMonth0 + delta, 1, 12, 0, 0, 0);
+    setCalYear(dt.getFullYear());
+    setCalMonth0(dt.getMonth());
   }
 
   async function handleSignOut() {
-    if (!hasSupabaseEnv()) return;
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push("/sign-in");
-    router.refresh();
-  }
-
-  async function handleConfirmDeleteAccount() {
-    if (!deleteChecked) return;
-    setDeleting(true);
-    const res = await deleteMyAccountCloudAction();
-    if (res.ok) {
-      router.push("/sign-in?deleted=1");
+    setAccountError(null);
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+      clearLocalStoreCache();
+      router.push("/sign-in");
       router.refresh();
-    } else {
-      setDeleting(false);
+    } catch (err) {
+      setAccountError(
+        err instanceof Error ? err.message : "로그아웃에 실패했어요.",
+      );
     }
   }
 
-  const prCards: ReadonlyArray<{
-    metric: PersonalRecordMetric;
-    title: string;
-    valueText: string;
-    goalText: string;
-  }> = [
-    {
-      metric: "run_10k_sec",
-      title: "10km 최고",
-      valueText: prSummary.best10k ? formatDuration(prSummary.best10k) : "-",
-      goalText: `목표 ${formatDuration(userGoals.run10kTargetSec)}`,
-    },
-    {
-      metric: "run_5k_sec",
-      title: "5km 최고",
-      valueText: prSummary.best5k ? formatDuration(prSummary.best5k) : "-",
-      goalText: `목표 ${formatDuration(userGoals.run5kTargetSec)}`,
-    },
-    {
-      metric: "pullup_max_reps",
-      title: "턱걸이 최대",
-      valueText: prSummary.bestPullup ? `${prSummary.bestPullup}회` : "-",
-      goalText: `목표 ${userGoals.pullupTargetReps}회`,
-    },
-    {
-      metric: "pushup_max_reps",
-      title: "팔굽혀펴기 최대",
-      valueText: prSummary.bestPushup ? `${prSummary.bestPushup}회` : "-",
-      goalText: `목표 ${userGoals.pushupTargetReps}회`,
-    },
-  ];
+  async function handleDeleteAllData() {
+    setDeleting(true);
+    setAccountError(null);
+    if (store.account.signedIn) {
+      const res = await deleteMyAccountCloudAction();
+      if (!res.ok) {
+        setAccountError(res.error ?? "데이터 삭제에 실패했어요.");
+        setDeleting(false);
+        return;
+      }
+      clearLocalStoreCache();
+      router.push("/sign-in?deleted=1");
+      router.refresh();
+      return;
+    }
+
+    clearLocalStoreCache();
+    setConfirmDeleteStep(false);
+    setDeleting(false);
+  }
 
   return (
-    <div className="mx-auto max-w-md space-y-4 px-4 pt-4 pb-32">
+    <div className="mx-auto max-w-md space-y-5 px-4 pt-5 pb-32">
       <header>
         <h1 className="text-xl font-semibold tracking-tight">기록</h1>
+        <p className="mt-0.5 text-xs text-muted">
+          주간 누적 비교와 종목별 증감 추이를 확인해요
+        </p>
       </header>
 
-      {/* 1. Editable Personal Record Board */}
-      <section className="rounded-2xl border border-border bg-surface p-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-sm font-semibold">최고 기록</h2>
-          <span className="text-[11px] text-muted">항목을 눌러 수정</span>
+      {/* 1. Weekly Cumulative Comparison */}
+      <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">이번 주 누적</h2>
+            <p className="text-xs text-muted">
+              {formatShortMonthDay(weekly.weekStart)} ~{" "}
+              {formatShortMonthDay(weekly.weekEnd)}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="font-mono text-xs font-semibold tabular-nums">
+              {weekly.thisWeekActiveDays}일 운동
+              {weekly.thisWeekTotalDurationSec > 0
+                ? ` · ${formatDurationCompact(weekly.thisWeekTotalDurationSec)}`
+                : ""}
+            </p>
+            <p className="text-[11px] text-muted">
+              지난주 {weekly.lastWeekActiveDays}일
+            </p>
+          </div>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-2 gap-2">
-          {prCards.map((item) => {
-            const active = editingPrMetric === item.metric;
+        <div className="grid grid-cols-2 gap-2">
+          {weekly.items.map((item) => {
+            const hasThisWeek = item.thisWeekTotal > 0;
+            const hasEither =
+              item.thisWeekTotal > 0 || item.lastWeekTotal > 0;
+            const sign = item.delta > 0 ? "+" : "";
+            return (
+              <div
+                key={item.key}
+                className="rounded-xl border border-border bg-background p-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted">
+                    {item.label}
+                  </span>
+                  {item.thisWeekDurationSec > 0 && (
+                    <span className="font-mono text-[11px] tabular-nums text-muted">
+                      {formatDurationCompact(item.thisWeekDurationSec)}
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`mt-1 font-mono text-lg font-semibold tabular-nums ${
+                    hasThisWeek ? "text-foreground" : "text-muted/60"
+                  }`}
+                >
+                  {item.thisWeekTotal}
+                  <span className="ml-0.5 text-xs font-normal text-muted">
+                    {item.unit}
+                  </span>
+                </p>
+                <p
+                  className={`mt-0.5 text-[11px] ${
+                    item.delta > 0 ? "font-medium text-accent" : "text-muted"
+                  }`}
+                >
+                  {!hasEither
+                    ? "기록 없음"
+                    : item.delta === 0
+                      ? `지난주와 동일 (${item.lastWeekTotal}${item.unit})`
+                      : `지난주 대비 ${sign}${item.delta}${item.unit}`}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 2. Per-Activity Trend & Personal Bests */}
+      <section className="space-y-4 rounded-2xl border border-border bg-surface p-4">
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-surface-muted p-1">
+          {ACTIVITY_KEYS.map((key) => {
+            const active = selectedActivity === key;
             return (
               <button
-                key={item.metric}
+                key={key}
                 type="button"
-                onClick={() => handleOpenPrEditor(item.metric)}
-                className={`rounded-xl border p-3 text-left transition-colors ${
+                onClick={() => {
+                  setSelectedActivity(key);
+                  setVisibleHistoryCount(8);
+                }}
+                className={`min-h-[38px] rounded-lg text-xs font-medium transition-colors ${
                   active
-                    ? "border-accent bg-surface-muted"
-                    : "border-transparent bg-background hover:border-border"
+                    ? "bg-surface font-semibold text-foreground shadow-xs"
+                    : "text-muted hover:text-foreground"
                 }`}
               >
-                <p className="text-xs text-muted">{item.title}</p>
-                <p className="mt-0.5 font-mono text-lg font-semibold">
-                  {item.valueText}
-                </p>
-                <p className="mt-0.5 font-mono text-[11px] text-muted">
-                  {item.goalText}
-                </p>
+                {ACTIVITY_META[key].label}
               </button>
             );
           })}
         </div>
 
-        {editingPrMetric && (
-          <form
-            onSubmit={handleSavePr}
-            className="mt-3 space-y-2 border-t border-border pt-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-semibold">
-                {PERSONAL_RECORD_LABELS[editingPrMetric].label} 수정
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-xl bg-background p-2.5">
+            <p className="text-[11px] text-muted">누적 합계</p>
+            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+              {series.cumulativeValue.toLocaleString()}
+              <span className="ml-0.5 text-xs font-normal text-muted">
+                {series.unit}
               </span>
+            </p>
+            <p className="text-[11px] text-muted">
+              {series.activeDays}일
+              {series.cumulativeDurationSec > 0
+                ? ` · ${formatDurationCompact(series.cumulativeDurationSec)}`
+                : ""}
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-background p-2.5">
+            <p className="text-[11px] text-muted">
+              {selectedActivity === "run" ? "최장 일일 거리" : "하루 최다"}
+            </p>
+            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+              {series.bestDailyValue !== null ? (
+                <>
+                  {series.bestDailyValue}
+                  <span className="ml-0.5 text-xs font-normal text-muted">
+                    {series.unit}
+                  </span>
+                </>
+              ) : (
+                "—"
+              )}
+            </p>
+            <p className="text-[11px] text-muted">
+              {series.bestDailyDate
+                ? formatShortMonthDay(series.bestDailyDate)
+                : "기록 전"}
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-background p-2.5">
+            <p className="text-[11px] text-muted">
+              {selectedActivity === "run" ? "최고 페이스" : "단일 세트 최고"}
+            </p>
+            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+              {selectedActivity === "run" ? (
+                series.bestPaceSecKm !== null ? (
+                  formatPace(series.bestPaceSecKm)
+                ) : (
+                  "—"
+                )
+              ) : series.bestSingleSetReps !== null ? (
+                <>
+                  {series.bestSingleSetReps}
+                  <span className="ml-0.5 text-xs font-normal text-muted">
+                    개
+                  </span>
+                </>
+              ) : (
+                "—"
+              )}
+            </p>
+            <p className="text-[11px] text-muted">
+              {selectedActivity === "run"
+                ? series.bestPaceDate
+                  ? formatShortMonthDay(series.bestPaceDate)
+                  : "1km 이상 기준"
+                : series.bestSingleSetReps !== null
+                  ? "1세트 기준"
+                  : "기록 전"}
+            </p>
+          </div>
+        </div>
+
+        {/* Visual Bar Chart of last 10 active days */}
+        {chartPoints.length > 0 ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-muted">
+              <span>최근 {chartPoints.length}회 추이</span>
+              <span>탭하면 해당 날짜로 이동</span>
+            </div>
+            <div className="flex h-36 items-end gap-1.5 rounded-xl border border-border bg-background px-2.5 pt-5 pb-2">
+              {chartPoints.map((pt, idx) => {
+                const heightPct = Math.max(
+                  12,
+                  Math.round((pt.value / maxChartVal) * 100),
+                );
+                const isLatest = idx === chartPoints.length - 1;
+                return (
+                  <Link
+                    key={pt.date}
+                    href={`/today?date=${pt.date}`}
+                    className="flex h-full flex-1 flex-col items-center justify-end gap-1"
+                  >
+                    <span className="font-mono text-[10px] font-medium tabular-nums text-foreground">
+                      {pt.value}
+                    </span>
+                    <div className="flex w-full flex-1 items-end justify-center">
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={`w-full max-w-[26px] rounded-t-md transition-all ${
+                          isLatest ? "bg-accent" : "bg-accent/45"
+                        }`}
+                      />
+                    </div>
+                    <span className="font-mono text-[10px] tabular-nums text-muted">
+                      {formatShortMonthDay(pt.date)}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <p className="rounded-xl bg-background py-6 text-center text-xs text-muted">
+            아직 {ACTIVITY_META[selectedActivity].label} 기록이 없어요
+          </p>
+        )}
+
+        {/* Recent Activity Dates List */}
+        {recentReversed.length > 0 && (
+          <div className="space-y-2 border-t border-border pt-3">
+            <span className="text-xs font-medium text-muted">일자별 내역</span>
+            <div className="space-y-1.5">
+              {recentReversed.slice(0, visibleHistoryCount).map((pt) => {
+                const sign =
+                  pt.deltaFromPrev !== null && pt.deltaFromPrev > 0 ? "+" : "";
+                return (
+                  <div
+                    key={pt.date}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs text-muted">
+                          {pt.date}
+                        </span>
+                        <span className="font-mono text-sm font-semibold tabular-nums">
+                          {pt.value}
+                          {series.unit}
+                        </span>
+                        {pt.deltaFromPrev !== null && (
+                          <span
+                            className={`font-mono text-xs tabular-nums ${
+                              pt.deltaFromPrev > 0
+                                ? "font-medium text-accent"
+                                : "text-muted"
+                            }`}
+                          >
+                            ({pt.deltaFromPrev === 0
+                              ? "동일"
+                              : `${sign}${pt.deltaFromPrev}${series.unit}`})
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted">
+                        {selectedActivity === "run"
+                          ? `${formatDuration(pt.durationSec)}${
+                              pt.paceSecKm !== null
+                                ? ` · ${formatPace(pt.paceSecKm)}`
+                                : ""
+                            }`
+                          : `${pt.entryCount}세트${
+                              pt.durationSec > 0
+                                ? ` · ${formatDurationCompact(pt.durationSec)}`
+                                : ""
+                            }`}
+                      </p>
+                    </div>
+
+                    <Link
+                      href={`/today?date=${pt.date}`}
+                      className="flex min-h-[36px] shrink-0 items-center rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground"
+                    >
+                      수정
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+
+            {recentReversed.length > visibleHistoryCount && (
               <button
                 type="button"
-                onClick={() => {
-                  saveManualPersonalRecord(editingPrMetric, null);
-                  setEditingPrMetric(null);
-                }}
-                className="text-warning-fg underline underline-offset-4"
+                onClick={() => setVisibleHistoryCount((c) => c + 10)}
+                className="min-h-[40px] w-full rounded-xl border border-border bg-background text-xs font-medium text-muted"
               >
-                기록 비우기
+                이전 내역 더 보기 ({recentReversed.length - visibleHistoryCount}
+                건)
               </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                type={
-                  PERSONAL_RECORD_LABELS[editingPrMetric].unit === "reps"
-                    ? "number"
-                    : "text"
-                }
-                inputMode={
-                  PERSONAL_RECORD_LABELS[editingPrMetric].unit === "reps"
-                    ? "numeric"
-                    : "text"
-                }
-                placeholder={
-                  PERSONAL_RECORD_LABELS[editingPrMetric].unit === "reps"
-                    ? "횟수 입력 (예: 12)"
-                    : "분:초 입력 (예: 48:30)"
-                }
-                value={prInputDraft}
-                onChange={(e) => setPrInputDraft(e.target.value)}
-                className="min-h-[42px] flex-1 rounded-xl border border-border bg-background px-3 font-mono text-sm"
-              />
-              <button
-                type="submit"
-                className="min-h-[42px] rounded-xl bg-accent px-4 font-semibold text-accent-foreground"
-              >
-                저장
-              </button>
-            </div>
-
-            {prError && (
-              <p className="rounded-xl bg-warning-bg px-3 py-2 text-warning-fg">
-                {prError}
-              </p>
             )}
-          </form>
+          </div>
         )}
       </section>
 
-      {/* 2. Tappable Monthly Calendar */}
-      <section className="rounded-2xl border border-border bg-surface p-4">
+      {/* 3. Monthly Calendar */}
+      <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-center justify-between">
-          <button
-            type="button"
-            aria-label="이전 달"
-            onClick={() => {
-              setActiveMonth((m) => shiftYearMonth(m, -1));
-              setSelectedCalDate(null);
-            }}
-            className="min-h-[40px] min-w-[40px] rounded-xl border border-border bg-background font-mono text-sm"
-          >
-            &lt;
-          </button>
-          <div className="text-center">
-            <h2 className="font-mono text-sm font-semibold">{activeMonth}</h2>
-            <p className="mt-0.5 text-[11px] text-muted">
-              근력 {monthStats.strengthDays} · 러닝 {monthStats.runDays} · 쉼{" "}
-              {monthStats.restOverrides}
-            </p>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="이전 달"
+              onClick={() => stepMonth(-1)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background text-sm"
+            >
+              ‹
+            </button>
+            <h2 className="px-1 text-sm font-semibold">
+              {calYear}년 {calMonth0 + 1}월
+            </h2>
+            <button
+              type="button"
+              aria-label="다음 달"
+              onClick={() => stepMonth(1)}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background text-sm"
+            >
+              ›
+            </button>
           </div>
-          <button
-            type="button"
-            aria-label="다음 달"
-            onClick={() => {
-              setActiveMonth((m) => shiftYearMonth(m, 1));
-              setSelectedCalDate(null);
-            }}
-            className="min-h-[40px] min-w-[40px] rounded-xl border border-border bg-background font-mono text-sm"
-          >
-            &gt;
-          </button>
+          <span className="text-xs font-medium text-muted">
+            이번 달 {activeDaysInMonth}일 운동
+          </span>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-7 gap-1 text-center text-[11px] text-muted">
+        <div className="grid grid-cols-7 text-center text-[11px] font-medium text-muted">
           {WEEKDAY_HEADERS.map((w) => (
             <span key={w} className="py-1">
               {w}
@@ -502,288 +473,183 @@ export function HistoryView() {
           ))}
         </div>
 
-        <div className="mt-1 grid grid-cols-7 gap-1">
-          {calendarCells.map((cell, idx) => {
-            if (!cell.date) {
-              return <div key={`blank-${idx}`} className="h-10" />;
-            }
-            const isToday = cell.date === todayIso;
+        <div className="grid grid-cols-7 gap-1">
+          {calendarCells.map((cell) => {
+            const active = activeDatesSet.has(cell.date);
             const isSelected = cell.date === selectedCalDate;
+            const isToday = cell.date === todayIso;
             return (
               <button
                 key={cell.date}
                 type="button"
-                onClick={() =>
-                  setSelectedCalDate((prev) =>
-                    prev === cell.date ? null : cell.date,
-                  )
-                }
-                className={`flex h-10 flex-col items-center justify-center rounded-xl border text-xs transition-colors ${
+                onClick={() => setSelectedCalDate(cell.date)}
+                className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl text-xs transition-colors ${
                   isSelected
-                    ? "border-accent bg-accent text-accent-foreground"
-                    : isToday
-                      ? "border-accent/60 bg-surface-muted/70 font-semibold"
-                      : "border-transparent bg-background/50"
+                    ? "bg-accent font-semibold text-accent-foreground"
+                    : !cell.inCurrentMonth
+                      ? "text-muted/40"
+                      : isToday
+                        ? "bg-surface-muted font-medium text-foreground"
+                        : "text-foreground active:bg-surface-muted"
                 }`}
               >
-                <span className="font-mono text-xs">{cell.dayNum}</span>
-                <div className="mt-0.5 flex items-center gap-1">
-                  {cell.hasStrength && (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isSelected ? "bg-accent-foreground" : "bg-accent"
-                      }`}
-                    />
-                  )}
-                  {cell.hasRun && (
-                    <span
-                      className={`h-1.5 w-2.5 rounded-full ${
-                        isSelected
-                          ? "bg-accent-foreground/85"
-                          : "bg-foreground/70"
-                      }`}
-                    />
-                  )}
-                  {cell.hasRestOverride &&
-                    !cell.hasStrength &&
-                    !cell.hasRun && (
-                      <span className="h-1.5 w-1.5 rounded-full border border-muted" />
-                    )}
-                </div>
+                <span className="font-mono tabular-nums">{cell.dayNumber}</span>
+                <span
+                  className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
+                    active
+                      ? isSelected
+                        ? "bg-accent-foreground"
+                        : "bg-accent"
+                      : "bg-transparent"
+                  }`}
+                />
               </button>
             );
           })}
         </div>
 
-        {selectedDaySummary && (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-surface-muted/70 px-3 py-2.5 text-xs">
-            <div className="min-w-0">
-              <p className="font-mono font-semibold">{selectedDaySummary.date}</p>
-              <p className="mt-0.5 truncate text-muted">
-                {selectedDaySummary.exerciseSummary.length > 0 ||
-                selectedDaySummary.dayRuns.length > 0
-                  ? [
-                      ...selectedDaySummary.exerciseSummary,
-                      ...selectedDaySummary.dayRuns.map(
-                        (r) => `러닝 ${r.distanceKm}km`,
-                      ),
-                    ].join(" · ")
-                  : selectedDaySummary.isRestOverride
-                    ? "쉬어가기"
-                    : "기록 없음"}
-              </p>
-            </div>
-            <Link
-              href={`/today?date=${selectedDaySummary.date}`}
-              className="inline-flex min-h-[36px] shrink-0 items-center rounded-lg border border-border bg-surface px-2.5 font-medium text-foreground"
-            >
-              열기 · 수정
-            </Link>
+        {/* Tapped date summary */}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-3">
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-semibold">
+              {formatKoreanDateHeader(selectedCalDate)}
+            </p>
+            {selectedDateOverview.hasAnyActivity ? (
+              <div className="space-y-0.5">
+                {selectedDateOverview.items.map((item) => (
+                  <p key={item.key} className="text-xs text-muted">
+                    <span className="font-medium text-foreground">
+                      {item.label} {item.primaryText}
+                    </span>
+                    {item.secondaryText ? ` · ${item.secondaryText}` : ""}
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted">기록된 운동이 없어요</p>
+            )}
           </div>
-        )}
+
+          <Link
+            href={`/today?date=${selectedCalDate}`}
+            className="flex min-h-[40px] shrink-0 items-center rounded-xl bg-accent px-3 text-xs font-semibold text-accent-foreground"
+          >
+            열기 · 수정
+          </Link>
+        </div>
       </section>
 
-      {/* 3. Running Log List with Inline Edit/Delete */}
-      <section className="rounded-2xl border border-border bg-surface p-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-sm font-semibold">러닝 기록</h2>
-          <span className="font-mono text-xs text-muted">
-            이번 주 {volumeStatus.currentWeekKm}km
-            {volumeStatus.safeCapKm !== null
-              ? ` / 상한 ${volumeStatus.safeCapKm}km`
-              : ""}
-          </span>
-        </div>
+      {/* 4. Export & Account Footer */}
+      <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+        <h2 className="text-xs font-semibold text-muted">데이터 관리</h2>
 
-        {volumeStatus.message && (
-          <p className="mt-2 rounded-xl bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-            {volumeStatus.message}
-          </p>
-        )}
-
-        {orderedRuns.length === 0 ? (
-          <p className="mt-2.5 rounded-xl bg-background/70 px-3 py-3.5 text-center text-xs text-muted">
-            저장된 러닝 기록이 없어요.
-          </p>
-        ) : (
-          <ul className="mt-2.5 space-y-2">
-            {visibleRuns.map((run) => {
-              const isEditing = editingRunId === run.id;
-              return (
-                <li key={run.id} className="space-y-2">
-                  <div className="rounded-xl border border-border bg-background/70 p-3 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-muted">{run.date}</span>
-                        <span className="font-semibold text-foreground">
-                          {run.distanceKm}km · {formatDuration(run.durationSec)}
-                        </span>
-                        <span className="font-mono text-muted">
-                          {formatPace(run.paceSecKm)}
-                        </span>
-                        {run.isPr && (
-                          <span className="rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-foreground">
-                            PR
-                          </span>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingRunId(isEditing ? null : run.id)
-                        }
-                        className="min-h-[34px] shrink-0 rounded-lg border border-border bg-surface px-2.5 font-medium text-foreground"
-                      >
-                        {isEditing ? "닫기" : "수정"}
-                      </button>
-                    </div>
-
-                    {(run.avgHr || run.cadenceSpm || run.split5kSec || run.notes) && (
-                      <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
-                        {run.avgHr && <span>심박 {run.avgHr}</span>}
-                        {run.cadenceSpm && <span>케이던스 {run.cadenceSpm}</span>}
-                        {run.split5kSec && (
-                          <span>5k {formatDuration(run.split5kSec)}</span>
-                        )}
-                        {run.notes && <span>{run.notes}</span>}
-                      </div>
-                    )}
-                  </div>
-
-                  {isEditing && (
-                    <RunLogSheet
-                      date={run.date}
-                      sessionType="easy_run"
-                      defaultRunType={run.runType}
-                      defaultDistanceKm={run.distanceKm}
-                      existingLog={run}
-                      onUpdated={() => setEditingRunId(null)}
-                      onDeleted={() => setEditingRunId(null)}
-                      onCancel={() => setEditingRunId(null)}
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        {orderedRuns.length > 5 && (
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => setShowAllRuns((v) => !v)}
-            className="mt-2.5 min-h-[38px] w-full rounded-xl border border-border bg-background text-xs font-medium text-muted"
+            onClick={() =>
+              downloadTextFile(
+                `cadence-${todayIso}.csv`,
+                exportDailySummariesCsv(
+                  store.sets,
+                  store.durations,
+                  store.runningLogs,
+                ),
+                "text/csv",
+              )
+            }
+            className="min-h-[42px] rounded-xl border border-border bg-background text-xs font-medium text-foreground active:bg-surface-muted"
           >
-            {showAllRuns
-              ? "최근 5개만 보기"
-              : `이전 기록 더보기 (${orderedRuns.length - 5}개)`}
+            CSV 내보내기
           </button>
-        )}
-      </section>
-
-      {/* 4. Compact Export & Account */}
-      <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 text-xs">
-        <div>
-          <h2 className="text-sm font-semibold">데이터 · 계정</h2>
-          <div className="mt-2 grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="min-h-[40px] rounded-xl border border-border bg-background font-medium"
-            >
-              CSV 저장
-            </button>
-            <button
-              type="button"
-              onClick={handleExportMarkdown}
-              className="min-h-[40px] rounded-xl border border-border bg-background font-medium"
-            >
-              MD 저장
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopyMarkdown()}
-              className="min-h-[40px] rounded-xl border border-border bg-background font-medium"
-            >
-              요약 복사
-            </button>
-          </div>
-          {copiedNotice && (
-            <p className="mt-1.5 font-medium text-accent">{copiedNotice}</p>
-          )}
+          <button
+            type="button"
+            onClick={() =>
+              downloadTextFile(
+                `cadence-${todayIso}.md`,
+                exportSummaryMarkdown(
+                  todayIso,
+                  store.sets,
+                  store.durations,
+                  store.runningLogs,
+                ),
+                "text/markdown",
+              )
+            }
+            className="min-h-[42px] rounded-xl border border-border bg-background text-xs font-medium text-foreground active:bg-surface-muted"
+          >
+            Markdown 내보내기
+          </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
-          <span className="truncate text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted">
+          <span className="truncate">
             {store.account.signedIn
-              ? (store.account.email ?? "Google 계정 연동됨")
+              ? store.account.email ?? "클라우드 동기화 연결됨"
               : "로컬 저장 모드"}
           </span>
-          {store.account.signedIn ? (
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              className="min-h-[38px] shrink-0 rounded-xl border border-border px-3 font-medium"
-            >
-              로그아웃
-            </button>
-          ) : (
-            <Link
-              href="/sign-in"
-              className="inline-flex min-h-[38px] shrink-0 items-center rounded-xl border border-border px-3 font-medium"
-            >
-              로그인
-            </Link>
-          )}
+
+          <div className="flex items-center gap-2">
+            {store.account.signedIn ? (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="min-h-[36px] rounded-lg border border-border px-2.5 font-medium text-foreground"
+              >
+                로그아웃
+              </button>
+            ) : (
+              store.account.configured && (
+                <Link
+                  href="/sign-in"
+                  className="flex min-h-[36px] items-center rounded-lg border border-border px-2.5 font-medium text-foreground"
+                >
+                  로그인
+                </Link>
+              )
+            )}
+
+            {!confirmDeleteStep ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteStep(true)}
+                className="min-h-[36px] rounded-lg px-2 text-muted hover:text-foreground"
+              >
+                전체 삭제
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void handleDeleteAllData()}
+                  className="min-h-[36px] rounded-lg bg-warning-bg px-2.5 font-semibold text-warning-fg disabled:opacity-50"
+                >
+                  {deleting ? "삭제 중..." : "영구 삭제 확인"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteStep(false)}
+                  className="min-h-[36px] rounded-lg border border-border px-2 text-muted"
+                >
+                  취소
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-muted">
-          <div className="flex items-center gap-3">
-            <Link href="/changelog" className="underline underline-offset-4">
-              업데이트 내역
-            </Link>
-            <Link href="/privacy" className="underline underline-offset-4">
-              개인정보 처리방침
-            </Link>
-          </div>
-
-          {store.account.signedIn && (
-            <button
-              type="button"
-              onClick={() => setShowDeleteConfirm((v) => !v)}
-              className="min-h-[36px] text-warning-fg underline underline-offset-4"
-            >
-              데이터 삭제
-            </button>
-          )}
-        </div>
-
-        {showDeleteConfirm && store.account.signedIn && (
-          <div className="space-y-2.5 rounded-xl bg-warning-bg p-3 text-warning-fg">
-            <p>
-              모든 운동·러닝·최고 기록과 설정이 즉시 영구 삭제되며 복구할 수
-              없어요.
-            </p>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={deleteChecked}
-                onChange={(e) => setDeleteChecked(e.target.checked)}
-                className="h-4 w-4"
-              />
-              <span>영구 삭제에 동의합니다</span>
-            </label>
-            <button
-              type="button"
-              disabled={!deleteChecked || deleting}
-              onClick={() => void handleConfirmDeleteAccount()}
-              className="min-h-[42px] w-full rounded-xl bg-foreground font-semibold text-background disabled:opacity-40"
-            >
-              {deleting ? "삭제 중..." : "영구 삭제 실행"}
-            </button>
-          </div>
+        {accountError && (
+          <p className="text-xs text-warning-fg">{accountError}</p>
         )}
+
+        <div className="flex items-center gap-4 border-t border-border/70 pt-2.5 text-xs text-muted">
+          <Link href="/changelog" className="underline underline-offset-4">
+            변경 이력
+          </Link>
+          <Link href="/privacy" className="underline underline-offset-4">
+            개인정보 처리방침
+          </Link>
+        </div>
       </section>
     </div>
   );

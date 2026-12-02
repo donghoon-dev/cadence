@@ -22,6 +22,7 @@ export function SignInCard() {
       try {
         window.localStorage.removeItem("cadence:store:v1");
         window.localStorage.removeItem("cadence:store:v2");
+        window.localStorage.removeItem("cadence:store:v3");
       } catch {
         // Ignore storage errors.
       }
@@ -49,7 +50,9 @@ export function SignInCard() {
         setLoading(false);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "로그인 요청에 실패했어요.");
+      setErrorMsg(
+        err instanceof Error ? err.message : "로그인 요청에 실패했어요.",
+      );
       setLoading(false);
     }
   }
@@ -61,13 +64,13 @@ export function SignInCard() {
           Cadence
         </p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          무리하지 않고 이어가는
+          오늘 한 운동만
           <br />
-          일정한 근력·러닝 리듬
+          가볍게 쌓는 기록
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-muted">
-          오늘의 근력 세트와 러닝 페이스를 한눈에 확인하고, 무리한 볼륨 대신 내
-          수준에 맞는 단계로 차분히 이어갑니다.
+          팔굽혀펴기·스쿼트·풀업·달리기 중 오늘 한 종목의 개수와 시간을 바로
+          더하고, 직전 기록 대비 증감을 한눈에 확인해요.
         </p>
 
         {deleted && (
@@ -78,7 +81,8 @@ export function SignInCard() {
 
         {(callbackError || errorMsg) && (
           <div className="mt-5 rounded-2xl bg-warning-bg p-3.5 text-xs text-warning-fg">
-            {errorMsg ?? "로그인 인증 처리 중 문제가 발생했어요. 다시 시도해 주세요."}
+            {errorMsg ??
+              "로그인 인증 처리 중 문제가 발생했어요. 다시 시도해 주세요."}
           </div>
         )}
 
@@ -105,8 +109,8 @@ export function SignInCard() {
 
       <footer className="space-y-2 border-t border-border pt-4 text-xs text-muted">
         <p>
-          건강검진·혈액 수치·체성분 등 민감한 의료정보는 다루지 않으며, 사용자가
-          직접 기록한 운동 데이터(근력·러닝)만 계정별로 안전하게 보관합니다.
+          건강검진·혈액 수치·체성분 등 민감한 의료정보는 다루지 않으며, 직접
+          기록한 운동 데이터(개수·거리·시간)만 계정별로 안전하게 보관합니다.
         </p>
         <div>
           <Link href="/privacy" className="underline underline-offset-4">

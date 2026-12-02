@@ -1,32 +1,35 @@
 "use server";
 
 import {
-  type ExerciseStagesMap,
-  type PersonalRecord,
-  type ProgramPreferences,
-  type ProgramState,
+  type ExerciseDuration,
   type RunningLog,
+  type StrengthKey,
   type WorkoutSession,
   type WorkoutSet,
-  createCleanProgramState,
-  exerciseStagesMapSchema,
-  programPreferencesSchema,
-  resolvePreferences,
+  isStrengthKey,
+  normalizeStrengthKey,
+  sessionStatusSchema,
+  sessionTypeSchema,
 } from "@/domain";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isValidUuid(id: string | null | undefined): id is string {
+  return Boolean(id && UUID_RE.test(id));
+}
 
 export interface LoadedCloudData {
   configured: boolean;
   signedIn: boolean;
   email: string | null;
   snapshot: {
-    programState: ProgramState;
     sessions: WorkoutSession[];
     sets: WorkoutSet[];
+    durations: ExerciseDuration[];
     runningLogs: RunningLog[];
-    personalRecords: PersonalRecord[];
-    shiftedTuesdays: string[];
   } | null;
 }
 
@@ -46,9 +49,7 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
 
   const uid = user.id;
 
-  // Fetch all user rows in parallel; brand-new users start clean and enter 1-min onboarding (ADR 0005).
-  const [stateRes, sessionsRes, setsRes, runsRes, prsRes] = await Promise.all([
-    supabase.from("program_states").select("*").eq("user_id", uid).maybeSingle(),
+  const [sessionsRes, setsRes, durationsRes, runsRes] = await Promise.all([
     supabase
       .from("workout_sessions")
       .select("*")
@@ -61,134 +62,107 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
       .order("date", { ascending: false })
       .order("set_no", { ascending: true }),
     supabase
-      .from("running_logs")
+      .from("exercise_durations")
       .select("*")
       .eq("user_id", uid)
       .order("date", { ascending: false }),
     supabase
-      .from("personal_records")
+      .from("running_logs")
       .select("*")
       .eq("user_id", uid)
-      .order("achieved_on", { ascending: false }),
+      .order("date", { ascending: false }),
   ]);
 
-  const cleanFallback = createCleanProgramState();
+  const sessions: WorkoutSession[] = (sessionsRes.data ?? []).flatMap((row) => {
+    const st = sessionTypeSchema.safeParse(row.session_type);
+    const ss = sessionStatusSchema.safeParse(row.status);
+    if (!st.success || !ss.success) return [];
+    return [
+      {
+        id: String(row.id),
+        date: String(row.date),
+        sessionType: st.data,
+        status: ss.data,
+        notes: row.notes ? String(row.notes) : null,
+        completedAt: row.completed_at ? String(row.completed_at) : null,
+      },
+    ];
+  });
 
-  let programState: ProgramState;
-  if (!stateRes.data) {
-    programState = cleanFallback;
-  } else {
-    const parsedStages = exerciseStagesMapSchema.safeParse(
-      stateRes.data.exercise_stages,
-    );
-    const exerciseStages: ExerciseStagesMap = parsedStages.success
-      ? parsedStages.data
-      : cleanFallback.exerciseStages;
+  const sets: WorkoutSet[] = (setsRes.data ?? []).flatMap((row) => {
+    const normalized = normalizeStrengthKey(String(row.exercise));
+    const reps = row.reps !== null && row.reps !== undefined ? Number(row.reps) : 0;
+    if (!normalized || reps <= 0) return [];
+    return [
+      {
+        id: String(row.id),
+        sessionId: String(row.session_id),
+        date: String(row.date),
+        exercise: normalized,
+        setNo: Number(row.set_no),
+        reps,
+      },
+    ];
+  });
 
-    const rawPrefs = stateRes.data.preferences;
-    const parsedPrefs = programPreferencesSchema.safeParse(rawPrefs);
-    const preferences: ProgramPreferences = parsedPrefs.success
-      ? parsedPrefs.data
-      : resolvePreferences({
-          preferences:
-            rawPrefs && typeof rawPrefs === "object"
-              ? (rawPrefs as ProgramPreferences)
-              : undefined,
-        });
+  const durations: ExerciseDuration[] = (durationsRes.data ?? []).flatMap(
+    (row) => {
+      const ex = String(row.exercise);
+      const sec = Number(row.duration_sec);
+      if (!isStrengthKey(ex) || !Number.isFinite(sec) || sec <= 0) return [];
+      return [
+        {
+          date: String(row.date),
+          exercise: ex,
+          durationSec: Math.round(sec),
+        },
+      ];
+    },
+  );
 
-    const onboardingCompleted =
-      typeof stateRes.data.onboarding_completed === "boolean"
-        ? stateRes.data.onboarding_completed
-        : true;
-
-    programState = {
-      runCycleWeek: Number(stateRes.data.run_cycle_week),
-      nextPointType:
-        stateRes.data.next_point_type === "tempo" ? "tempo" : "interval",
-      longRunKm: Number(stateRes.data.long_run_km),
-      exerciseStages,
-      upperBodyMode:
-        stateRes.data.upper_body_mode === "maintenance"
-          ? "maintenance"
-          : "progressing",
-      lastMaxTestDate: stateRes.data.last_max_test_date ?? null,
-      preferences,
-      onboardingCompleted,
-    };
-  }
-
-  const sessions: WorkoutSession[] = (sessionsRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    date: String(row.date),
-    sessionType: row.session_type as WorkoutSession["sessionType"],
-    status: row.status as WorkoutSession["status"],
-    notes: row.notes ?? null,
-    completedAt: row.completed_at ?? null,
-  }));
-
-  const sets: WorkoutSet[] = (setsRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    sessionId: String(row.session_id),
-    date: String(row.date),
-    exercise: row.exercise as WorkoutSet["exercise"],
-    variation: String(row.variation),
-    setNo: Number(row.set_no),
-    reps: row.reps !== null ? Number(row.reps) : null,
-    holdSec: row.hold_sec !== null ? Number(row.hold_sec) : null,
-    addedKg: row.added_kg !== null ? Number(row.added_kg) : null,
-    rpe: row.rpe !== null ? Number(row.rpe) : null,
-    formIssue: Boolean(row.form_issue),
-    notes: row.notes ?? null,
-  }));
-
-  const runningLogs: RunningLog[] = (runsRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    sessionId: row.session_id ? String(row.session_id) : null,
-    date: String(row.date),
-    runType: row.run_type as RunningLog["runType"],
-    distanceKm: Number(row.distance_km),
-    durationSec: Number(row.duration_sec),
-    paceSecKm: Number(row.pace_sec_km),
-    avgHr: row.avg_hr !== null ? Number(row.avg_hr) : null,
-    maxHr: row.max_hr !== null ? Number(row.max_hr) : null,
-    cadenceSpm: row.cadence_spm !== null ? Number(row.cadence_spm) : null,
-    hrDrop1Min: row.hr_drop_1min !== null ? Number(row.hr_drop_1min) : null,
-    split5kSec: row.split_5k_sec !== null ? Number(row.split_5k_sec) : null,
-    rpe: row.rpe !== null ? Number(row.rpe) : null,
-    isPr: Boolean(row.is_pr),
-    notes: row.notes ?? null,
-  }));
-
-  const personalRecords: PersonalRecord[] = (prsRes.data ?? []).map((row) => ({
-    id: String(row.id),
-    metric: row.metric as PersonalRecord["metric"],
-    valueNum: Number(row.value_num),
-    achievedOn: String(row.achieved_on),
-    contextNote: row.context_note ?? null,
-  }));
-
-  const shiftedTuesdays = sessions
-    .filter((s) => s.sessionType === "point_run" && s.status === "skipped")
-    .map((s) => s.date);
+  const runningLogs: RunningLog[] = (runsRes.data ?? []).flatMap((row) => {
+    const km = Number(row.distance_km);
+    const sec = Number(row.duration_sec);
+    const pace = Number(row.pace_sec_km);
+    if (!Number.isFinite(km) || km <= 0 || !Number.isFinite(sec) || sec <= 0) {
+      return [];
+    }
+    return [
+      {
+        id: String(row.id),
+        sessionId: row.session_id ? String(row.session_id) : null,
+        date: String(row.date),
+        distanceKm: km,
+        durationSec: Math.round(sec),
+        paceSecKm:
+          Number.isFinite(pace) && pace > 0
+            ? Math.round(pace)
+            : Math.max(1, Math.round(sec / km)),
+        notes: row.notes ? String(row.notes) : null,
+      },
+    ];
+  });
 
   return {
     configured: true,
     signedIn: true,
     email: user.email ?? null,
     snapshot: {
-      programState,
       sessions,
       sets,
+      durations,
       runningLogs,
-      personalRecords,
-      shiftedTuesdays,
     },
   };
 }
 
-export async function saveProgramStateCloudAction(
-  state: ProgramState,
-): Promise<void> {
+export async function replaceExerciseSetsForDateCloudAction(params: {
+  session: WorkoutSession;
+  date: string;
+  exercise: StrengthKey;
+  sets: readonly WorkoutSet[];
+  hasRemainingStrengthSetsOnDate: boolean;
+}): Promise<void> {
   if (!hasSupabaseEnv()) return;
   const supabase = await createClient();
   const {
@@ -196,39 +170,38 @@ export async function saveProgramStateCloudAction(
   } = await supabase.auth.getUser();
   if (!user) return;
 
-  const preferences = resolvePreferences(state);
+  const { session, date, exercise, sets, hasRemainingStrengthSetsOnDate } =
+    params;
 
-  await supabase.from("program_states").upsert({
-    user_id: user.id,
-    run_cycle_week: state.runCycleWeek,
-    next_point_type: state.nextPointType,
-    long_run_km: state.longRunKm,
-    exercise_stages: state.exerciseStages,
-    upper_body_mode: state.upperBodyMode,
-    last_max_test_date: state.lastMaxTestDate,
-    preferences,
-    onboarding_completed: state.onboardingCompleted ?? true,
-    updated_at: new Date().toISOString(),
-  });
-}
+  const targetKeys =
+    exercise === "squat" ? ["squat", "split_squat"] : [exercise];
 
-export async function upsertSessionCloudAction(
-  session: Omit<WorkoutSession, "id">,
-): Promise<string | null> {
-  if (!hasSupabaseEnv()) return null;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  await supabase
+    .from("workout_sets")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("date", date)
+    .in("exercise", targetKeys);
 
-  const { data } = await supabase
+  if (sets.length === 0) {
+    if (!hasRemainingStrengthSetsOnDate) {
+      await supabase
+        .from("workout_sessions")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("date", date)
+        .eq("session_type", "strength");
+    }
+    return;
+  }
+
+  const { data: sessionRow } = await supabase
     .from("workout_sessions")
     .upsert(
       {
         user_id: user.id,
-        date: session.date,
-        session_type: session.sessionType,
+        date,
+        session_type: "strength",
         status: session.status,
         notes: session.notes,
         completed_at: session.completedAt,
@@ -238,70 +211,28 @@ export async function upsertSessionCloudAction(
     .select("id")
     .single();
 
-  return data?.id ? String(data.id) : null;
-}
+  if (!sessionRow?.id) return;
 
-export async function deleteSessionCloudAction(
-  date: string,
-  sessionType: WorkoutSession["sessionType"],
-): Promise<void> {
-  if (!hasSupabaseEnv()) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
-  await supabase
-    .from("workout_sessions")
-    .delete()
-    .eq("user_id", user.id)
-    .eq("date", date)
-    .eq("session_type", sessionType);
-}
-
-export async function upsertStrengthSetCloudAction(
-  setItem: Omit<WorkoutSet, "id" | "sessionId">,
-): Promise<void> {
-  if (!hasSupabaseEnv()) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
-  const sessionId = await upsertSessionCloudAction({
-    date: setItem.date,
-    sessionType: "strength",
-    status: "in_progress",
-    notes: null,
-    completedAt: null,
-  });
-  if (!sessionId) return;
-
-  await supabase.from("workout_sets").upsert(
-    {
+  await supabase.from("workout_sets").insert(
+    sets.map((s, idx) => ({
+      ...(isValidUuid(s.id) ? { id: s.id } : {}),
       user_id: user.id,
-      session_id: sessionId,
-      date: setItem.date,
-      exercise: setItem.exercise,
-      variation: setItem.variation,
-      set_no: setItem.setNo,
-      reps: setItem.reps,
-      hold_sec: setItem.holdSec,
-      added_kg: setItem.addedKg,
-      rpe: setItem.rpe,
-      form_issue: setItem.formIssue,
-      notes: setItem.notes,
-    },
-    { onConflict: "user_id,date,exercise,set_no" },
+      session_id: sessionRow.id,
+      date,
+      exercise,
+      variation: "standard",
+      set_no: idx + 1,
+      reps: s.reps,
+      hold_sec: null,
+      form_issue: false,
+    })),
   );
 }
 
-export async function deleteStrengthSetCloudAction(
+export async function upsertExerciseDurationCloudAction(
   date: string,
-  exercise: WorkoutSet["exercise"],
-  setNo: number,
+  exercise: StrengthKey,
+  durationSec: number,
 ): Promise<void> {
   if (!hasSupabaseEnv()) return;
   const supabase = await createClient();
@@ -310,50 +241,32 @@ export async function deleteStrengthSetCloudAction(
   } = await supabase.auth.getUser();
   if (!user) return;
 
-  await supabase
-    .from("workout_sets")
-    .delete()
-    .eq("user_id", user.id)
-    .eq("date", date)
-    .eq("exercise", exercise)
-    .eq("set_no", setNo);
-}
+  const clamped = Math.max(0, Math.min(86400, Math.round(durationSec)));
+  if (clamped <= 0) {
+    await supabase
+      .from("exercise_durations")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("date", date)
+      .eq("exercise", exercise);
+    return;
+  }
 
-export async function updateExerciseSetsMetaCloudAction(
-  date: string,
-  exercise: WorkoutSet["exercise"],
-  patch: { rpe?: number | null; formIssue?: boolean },
-): Promise<void> {
-  if (!hasSupabaseEnv()) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
-  const dbPatch: Record<string, unknown> = {};
-  if (patch.rpe !== undefined) dbPatch.rpe = patch.rpe;
-  if (patch.formIssue !== undefined) dbPatch.form_issue = patch.formIssue;
-  if (Object.keys(dbPatch).length === 0) return;
-
-  await supabase
-    .from("workout_sets")
-    .update(dbPatch)
-    .eq("user_id", user.id)
-    .eq("date", date)
-    .eq("exercise", exercise);
-}
-
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function isValidUuid(value: string): boolean {
-  return UUID_RE.test(value);
+  await supabase.from("exercise_durations").upsert(
+    {
+      user_id: user.id,
+      date,
+      exercise,
+      duration_sec: clamped,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,date,exercise" },
+  );
 }
 
 export async function insertRunningLogCloudAction(
-  sessionType: "point_run" | "long_run" | "easy_run",
-  log: Omit<RunningLog, "sessionId">,
+  session: WorkoutSession,
+  log: RunningLog,
 ): Promise<void> {
   if (!hasSupabaseEnv()) return;
   const supabase = await createClient();
@@ -362,52 +275,40 @@ export async function insertRunningLogCloudAction(
   } = await supabase.auth.getUser();
   if (!user) return;
 
-  const sessionId = await upsertSessionCloudAction({
-    date: log.date,
-    sessionType,
-    status: "completed",
-    notes: log.notes,
-    completedAt: new Date().toISOString(),
-  });
+  const { data: sessionRow } = await supabase
+    .from("workout_sessions")
+    .upsert(
+      {
+        user_id: user.id,
+        date: session.date,
+        session_type: "easy_run",
+        status: "completed",
+        notes: session.notes,
+        completed_at: session.completedAt ?? new Date().toISOString(),
+      },
+      { onConflict: "user_id,date,session_type" },
+    )
+    .select("id")
+    .single();
 
   await supabase.from("running_logs").insert({
     ...(isValidUuid(log.id) ? { id: log.id } : {}),
     user_id: user.id,
-    session_id: sessionId,
+    session_id: sessionRow?.id ?? null,
     date: log.date,
-    run_type: log.runType,
+    run_type: "easy",
     distance_km: log.distanceKm,
     duration_sec: log.durationSec,
     pace_sec_km: log.paceSecKm,
-    avg_hr: log.avgHr,
-    max_hr: log.maxHr,
-    cadence_spm: log.cadenceSpm,
-    hr_drop_1min: log.hrDrop1Min,
-    split_5k_sec: log.split5kSec,
-    rpe: log.rpe,
-    is_pr: log.isPr,
+    is_pr: false,
     notes: log.notes,
   });
 }
 
 export async function updateRunningLogCloudAction(
-  id: string,
-  patch: {
-    date: string;
-    runType: RunningLog["runType"];
-    distanceKm: number;
-    durationSec: number;
-    paceSecKm: number;
-    avgHr: number | null;
-    cadenceSpm: number | null;
-    hrDrop1Min: number | null;
-    split5kSec: number | null;
-    rpe: number | null;
-    isPr: boolean;
-    notes: string | null;
-  },
+  log: RunningLog,
 ): Promise<void> {
-  if (!hasSupabaseEnv() || !isValidUuid(id)) return;
+  if (!hasSupabaseEnv() || !isValidUuid(log.id)) return;
   const supabase = await createClient();
   const {
     data: { user },
@@ -417,26 +318,19 @@ export async function updateRunningLogCloudAction(
   await supabase
     .from("running_logs")
     .update({
-      date: patch.date,
-      run_type: patch.runType,
-      distance_km: patch.distanceKm,
-      duration_sec: patch.durationSec,
-      pace_sec_km: patch.paceSecKm,
-      avg_hr: patch.avgHr,
-      cadence_spm: patch.cadenceSpm,
-      hr_drop_1min: patch.hrDrop1Min,
-      split_5k_sec: patch.split5kSec,
-      rpe: patch.rpe,
-      is_pr: patch.isPr,
-      notes: patch.notes,
+      date: log.date,
+      distance_km: log.distanceKm,
+      duration_sec: log.durationSec,
+      pace_sec_km: log.paceSecKm,
+      notes: log.notes,
     })
-    .eq("id", id)
+    .eq("id", log.id)
     .eq("user_id", user.id);
 }
 
 export async function deleteRunningLogCloudAction(
   id: string,
-  cleanupRunSessionsOnDate?: string,
+  cleanupRunSessionsOnDate: string | null,
 ): Promise<void> {
   if (!hasSupabaseEnv()) return;
   const supabase = await createClient();
@@ -460,82 +354,6 @@ export async function deleteRunningLogCloudAction(
       .eq("user_id", user.id)
       .eq("date", cleanupRunSessionsOnDate)
       .in("session_type", ["point_run", "long_run", "easy_run"]);
-  }
-}
-
-export async function deleteAllStrengthForDateCloudAction(
-  date: string,
-): Promise<void> {
-  if (!hasSupabaseEnv()) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
-  await Promise.all([
-    supabase
-      .from("workout_sets")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("date", date),
-    supabase
-      .from("workout_sessions")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("date", date)
-      .eq("session_type", "strength"),
-  ]);
-}
-
-export async function insertPersonalRecordsCloudAction(
-  records: readonly PersonalRecord[],
-): Promise<void> {
-  if (!hasSupabaseEnv() || records.length === 0) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
-  await supabase.from("personal_records").insert(
-    records.map((pr) => ({
-      ...(isValidUuid(pr.id) ? { id: pr.id } : {}),
-      user_id: user.id,
-      metric: pr.metric,
-      value_num: pr.valueNum,
-      achieved_on: pr.achievedOn,
-      context_note: pr.contextNote,
-    })),
-  );
-}
-
-export async function replacePersonalRecordMetricCloudAction(
-  metric: PersonalRecord["metric"],
-  record: PersonalRecord | null,
-): Promise<void> {
-  if (!hasSupabaseEnv()) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
-  await supabase
-    .from("personal_records")
-    .delete()
-    .eq("user_id", user.id)
-    .eq("metric", metric);
-
-  if (record && record.valueNum > 0) {
-    await supabase.from("personal_records").insert({
-      ...(isValidUuid(record.id) ? { id: record.id } : {}),
-      user_id: user.id,
-      metric: record.metric,
-      value_num: record.valueNum,
-      achieved_on: record.achievedOn,
-      context_note: record.contextNote,
-    });
   }
 }
 

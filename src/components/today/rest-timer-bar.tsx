@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useWakeLock } from "@/hooks/use-wake-lock";
 import { formatDuration } from "@/domain";
+import { useWakeLock } from "@/hooks/use-wake-lock";
 
 export interface RestTimerState {
   key: number;
@@ -102,17 +102,17 @@ export function RestTimerBar({
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
+            onClick={() => onSelectPreset(60)}
+            className="min-h-[44px] rounded-xl border border-border px-2.5 text-xs font-medium text-muted active:bg-surface-muted"
+          >
+            1:00
+          </button>
+          <button
+            type="button"
             onClick={() => onSelectPreset(90)}
             className="min-h-[44px] rounded-xl border border-border px-2.5 text-xs font-medium text-muted active:bg-surface-muted"
           >
             1:30
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectPreset(120)}
-            className="min-h-[44px] rounded-xl border border-border px-2.5 text-xs font-medium text-muted active:bg-surface-muted"
-          >
-            2:00
           </button>
           <button
             type="button"

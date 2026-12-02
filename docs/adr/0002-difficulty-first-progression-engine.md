@@ -2,7 +2,7 @@
 
 - **Date**: 2026-11-30
 - **Category**: Product
-- **Status**: Accepted
+- **Status**: Superseded by [0007](0007-four-exercise-cumulative-tracker-pivot.md)
 
 ## Context
 

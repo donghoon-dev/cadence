@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Cadence — 일정한 리듬의 근력·러닝 루틴",
+    name: "Cadence — 매일 쌓는 4대 운동 기록",
     short_name: "Cadence",
     description:
-      "매일·매주 내 호흡에 맞춰 일정한 리듬으로 이어가는 근력·코어 및 러닝 루틴 모바일 PWA",
+      "팔굽혀펴기·스쿼트·풀업·달리기 개수와 시간을 가볍게 누적하고 증감을 확인하는 모바일 PWA",
     id: "/",
     start_url: "/today",
     scope: "/",
@@ -35,9 +35,8 @@ export default function manifest(): MetadataRoute.Manifest {
       },
     ],
     shortcuts: [
-      { name: "오늘 루틴", short_name: "오늘", url: "/today" },
-      { name: "단계 사다리", short_name: "단계", url: "/program" },
-      { name: "운동 기록", short_name: "기록", url: "/history" },
+      { name: "오늘 기록", short_name: "오늘", url: "/today" },
+      { name: "누적 추이", short_name: "기록", url: "/history" },
     ],
   };
 }

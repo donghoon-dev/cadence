@@ -24,25 +24,6 @@ const NAV_ITEMS = [
     ),
   },
   {
-    href: "/program",
-    label: "단계",
-    icon: (active: boolean) => (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={active ? 2.2 : 1.75}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M5 17h4v-4h4V9h6" />
-        <path d="M16 9h3v3" />
-      </svg>
-    ),
-  },
-  {
     href: "/history",
     label: "기록",
     icon: (active: boolean) => (
@@ -76,7 +57,7 @@ export function BottomNav() {
       aria-label="주요 메뉴"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="mx-auto grid max-w-md grid-cols-3 px-2">
+      <div className="mx-auto grid max-w-md grid-cols-2 px-4">
         {NAV_ITEMS.map((item) => {
           const active =
             pathname === item.href || pathname?.startsWith(`${item.href}/`);

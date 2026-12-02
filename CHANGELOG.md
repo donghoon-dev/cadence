@@ -2,24 +2,27 @@
 
 All notable changes to **Cadence** are documented here.
 
+## [0.4.0] — 2026-12-02
+
+### Changed
+- **4-Exercise Cumulative Tracker Pivot ([ADR 0007](docs/adr/0007-four-exercise-cumulative-tracker-pivot.md))**: Replaced prescribed weekday schedules, onboarding wizards, 8-week running cycles, and variation ladders with a zero-setup 2-tab (`오늘` / `기록`) cumulative tracker focused on four daily staples: **`팔굽혀펴기` (`pushup`), `스쿼트` (`squat`), `풀업` (`pullup`), and `달리기` (`run`)**.
+- **One-Tap Rep Accumulation & Optional Timers**: Added tailored quick-add rep buttons (`+3`..`+30` + custom input), inline set chip editing/undo, optional per-exercise workout stopwatch (with Screen Wake Lock + manual `분:초` entry persisted to `cadence.exercise_durations`), and optional auto/manual rest countdowns.
+- **Immediate Previous-Session & Weekly Deltas**: Automatically computes count/distance/duration/pace deltas against the previous active day for that exercise, weekly cumulative comparisons (`이번 주` vs `지난주`), 10-session trend bar charts, and derived personal bests.
+
 ## [0.3.0] — 2026-12-01
 
 ### Added
-- **Full Record Edit & Delete**: Inline edit and clear controls for all 4 Personal Records (`10km`, `5km`, `pull-up max`, `push-up max`), inline edit/delete for saved running logs, per-set rep/hold adjustment across all strength sets, strength session reset, tappable monthly calendar date inspection (`열기 · 수정`), and re-openable onboarding setup.
+- **Full Record Edit & Delete**: Inline edit and clear controls across records, running logs, and strength sets, plus tappable monthly calendar date inspection (`열기 · 수정`).
 - **Offline App Shell (`sw.js` + `offline.html`)**: Navigation fallback and static asset caching for instant startup in low-signal environments without touching OAuth or Server Action routes.
 - **In-App Release Notes (`/changelog`)**: Version history accessible from the `기록` tab.
 
 ### Changed
-- **Low-Burden Progressive-Disclosure UI**: Reduced copy density across `오늘`, `단계`, `기록`, and `맞춤 설정`; moved posture tips, optional running telemetry fields, 5-exercise variation ladders, and the 8-week running schedule into on-demand expandable sections.
-- **Manual Long-Run Overrides on All Weeks**: Explicit `longRunKm` adjustments now apply on Recovery (Week 4) and Test (Week 8) weeks as well.
+- **Low-Burden Progressive-Disclosure UI**: Reduced copy density across screens and collapsed secondary sections on demand.
 
 ## [0.2.0] — 2026-12-01
 
 ### Added
-- **1-Minute First-Run Setup & Personalization ([ADR 0005](docs/adr/0005-customizable-schedule-goals-and-onboarding.md))**: Custom weekly schedules, weekday swaps, single-day slot overrides, beginner assisted variations (`negative`, `band_assisted`, `incline`, `knee`, `assisted_split_squat`, `knee_side_plank_20s`), per-exercise ON/OFF & set/rep/hold/rest steppers, and dynamic goal-derived running pace zones.
-
-### Changed
-- **Korean Copy Polish**: Unified running terminology (`러닝`) and replaced English fitness jargon (`2RIR`, `스트릭트`, `이센트릭`) with plain Korean guidance.
+- **1-Minute First-Run Setup & Personalization ([ADR 0005](docs/adr/0005-customizable-schedule-goals-and-onboarding.md))**: Custom weekly schedules, weekday swaps, beginner assisted variations, and dynamic goal-derived running pace zones.
 
 ## [0.1.1] — 2026-11-30
 
@@ -29,4 +32,4 @@ All notable changes to **Cadence** are documented here.
 ## [0.1.0] — 2026-11-30
 
 ### Added
-- **Initial MVP Launch**: Pure TypeScript progression engine, 3-tab mobile PWA (`오늘` / `단계` / `기록`), automatic rest & side-plank timers with Screen Wake Lock, isolated `cadence` Postgres schema with owner-only RLS on Supabase Seoul, CSV/Markdown export, and Vercel `icn1` deployment.
+- **Initial MVP Launch**: Mobile PWA, rest timer with Screen Wake Lock, isolated `cadence` Postgres schema with owner-only RLS on Supabase Seoul, CSV/Markdown export, and Vercel `icn1` deployment.

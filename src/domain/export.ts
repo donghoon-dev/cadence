@@ -1,19 +1,14 @@
+import { formatDuration, formatPace } from "./date";
+import { summarizeRunDay, summarizeStrengthDay } from "./stats";
 import {
-  EXERCISE_CATALOG,
-  STRENGTH_EXERCISE_ORDER,
-  resolveEffectivePrescription,
-} from "./catalog";
-import { resolvePreferences } from "./preferences";
-import { formatDuration, formatPace } from "./running";
-import type {
-  PersonalRecord,
-  ProgramState,
-  RunningLog,
-  WorkoutSession,
-  WorkoutSet,
+  ACTIVITY_META,
+  type ExerciseDuration,
+  type RunningLog,
+  STRENGTH_KEYS,
+  type WorkoutSet,
 } from "./types";
 
-function csvCell(value: string | number | boolean | null | undefined): string {
+function escapeCsvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
   const str = String(value);
   if (/[",\n\r]/.test(str)) {
@@ -22,211 +17,149 @@ function csvCell(value: string | number | boolean | null | undefined): string {
   return str;
 }
 
-/**
- * Exports strength sets and running logs into a single portable UTF-8 CSV table.
- */
-export function formatWorkoutsCsv(
-  sets: readonly WorkoutSet[],
-  runningLogs: readonly RunningLog[],
+export function exportDailySummariesCsv(
+  sets: WorkoutSet[],
+  durations: ExerciseDuration[],
+  runs: RunningLog[],
 ): string {
-  const header = [
-    "record_type",
-    "date",
-    "exercise_or_run_type",
-    "variation",
-    "set_no",
-    "reps",
-    "hold_sec",
-    "added_kg",
-    "distance_km",
-    "duration_sec",
-    "pace_sec_km",
-    "cadence_spm",
-    "avg_hr",
-    "hr_drop_1min",
-    "split_5k_sec",
-    "rpe",
-    "form_issue",
-    "is_pr",
-    "notes",
-  ].join(",");
+  const dates = new Set<string>();
+  for (const s of sets) if (s.reps > 0) dates.add(s.date);
+  for (const r of runs) if (r.distanceKm > 0) dates.add(r.date);
 
-  const setRows = [...sets]
-    .sort((a, b) => (a.date !== b.date ? b.date.localeCompare(a.date) : a.setNo - b.setNo))
-    .map((s) =>
-      [
-        "strength_set",
-        s.date,
-        s.exercise,
-        s.variation,
-        s.setNo,
-        s.reps,
-        s.holdSec,
-        s.addedKg,
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        s.rpe,
-        s.formIssue,
-        "",
-        s.notes,
-      ]
-        .map(csvCell)
-        .join(","),
-    );
-
-  const runRows = [...runningLogs]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .map((r) =>
-      [
-        "running_log",
-        r.date,
-        r.runType,
-        "",
-        "",
-        "",
-        "",
-        "",
-        r.distanceKm,
-        r.durationSec,
-        r.paceSecKm,
-        r.cadenceSpm,
-        r.avgHr,
-        r.hrDrop1Min,
-        r.split5kSec,
-        r.rpe,
-        "",
-        r.isPr,
-        r.notes,
-      ]
-        .map(csvCell)
-        .join(","),
-    );
-
-  return [header, ...runRows, ...setRows].join("\n");
-}
-
-/**
- * Exports a human- and AI-readable Markdown summary of current stages, PRs, runs, and strength sets.
- */
-export function formatWorkoutsMarkdown(params: {
-  exportedOn: string;
-  programState: ProgramState;
-  personalRecords: readonly PersonalRecord[];
-  sessions: readonly WorkoutSession[];
-  sets: readonly WorkoutSet[];
-  runningLogs: readonly RunningLog[];
-}): string {
-  const {
-    exportedOn,
-    programState,
-    personalRecords,
-    sessions,
-    sets,
-    runningLogs,
-  } = params;
-
-  const prefs = resolvePreferences(programState);
-
-  const lines: string[] = [
-    "# Cadence 운동 요약 리포트",
-    "",
-    `- 내보낸 날짜: ${exportedOn}`,
-    `- 러닝 주기: ${programState.runCycleWeek}주차 (다음 포인트: ${
-      programState.nextPointType === "interval" ? "인터벌" : "템포"
-    }, 기준 장거리: ${programState.longRunKm}km)`,
-    `- 목표: 10km ${formatDuration(prefs.goals.run10kTargetSec)} · 5km ${formatDuration(prefs.goals.run5kTargetSec)} · 턱걸이 ${prefs.goals.pullupTargetReps}회 · 팔굽혀펴기 ${prefs.goals.pushupTargetReps}회`,
-    `- 상체 모드: ${
-      programState.upperBodyMode === "maintenance" ? "유지 모드" : "진행 모드"
-    }`,
-    "",
-    "## 1. 현재 근력 · 코어 단계",
-    "",
+  const sortedDates = Array.from(dates).sort().reverse();
+  const rows: string[] = [
+    [
+      "date",
+      "activity",
+      "total_reps",
+      "set_count",
+      "distance_km",
+      "duration_sec",
+      "duration_mmss",
+      "pace_mmss_km",
+      "notes",
+    ].join(","),
   ];
 
-  for (const key of STRENGTH_EXERCISE_ORDER) {
-    const def = EXERCISE_CATALOG[key];
-    const st = programState.exerciseStages[key];
-    const eff = resolveEffectivePrescription(key, st);
-    if (!eff.enabled) {
-      lines.push(`- **${def.label}**: 비활성 (루틴 제외)`);
-      continue;
+  for (const dt of sortedDates) {
+    for (const ex of STRENGTH_KEYS) {
+      const s = summarizeStrengthDay(dt, ex, sets, durations);
+      if (s.totalReps <= 0) continue;
+      const breakdown = s.sets.map((item) => item.reps).join("+");
+      rows.push(
+        [
+          escapeCsvCell(dt),
+          escapeCsvCell(ACTIVITY_META[ex].label),
+          escapeCsvCell(s.totalReps),
+          escapeCsvCell(s.setCount),
+          "",
+          escapeCsvCell(s.durationSec > 0 ? s.durationSec : ""),
+          escapeCsvCell(s.durationSec > 0 ? formatDuration(s.durationSec) : ""),
+          "",
+          escapeCsvCell(breakdown),
+        ].join(","),
+      );
     }
-    lines.push(
-      `- **${def.label}**: ${eff.variation.label} (${eff.displayLabel}, 휴식 ${eff.restSec}초)`,
-    );
-  }
 
-  lines.push("", "## 2. 개인 최고 기록 (PR)", "");
-
-  const metricLabels: Record<PersonalRecord["metric"], string> = {
-    run_10k_sec: "10km 최고 기록",
-    run_5k_sec: "5km 최고 기록",
-    pullup_max_reps: "턱걸이 1세트 최대",
-    pushup_max_reps: "팔굽혀펴기 1세트 최대",
-  };
-
-  for (const metric of [
-    "run_10k_sec",
-    "run_5k_sec",
-    "pullup_max_reps",
-    "pushup_max_reps",
-  ] as const) {
-    const matching = personalRecords.filter((r) => r.metric === metric);
-    if (matching.length === 0) continue;
-    const best = matching.reduce((acc, item) => {
-      if (metric === "run_10k_sec" || metric === "run_5k_sec") {
-        return item.valueNum < acc.valueNum ? item : acc;
-      }
-      return item.valueNum > acc.valueNum ? item : acc;
-    });
-    const formatted =
-      metric === "run_10k_sec" || metric === "run_5k_sec"
-        ? formatDuration(best.valueNum)
-        : `${best.valueNum}회`;
-    lines.push(`- **${metricLabels[metric]}**: ${formatted} (${best.achievedOn})`);
-  }
-
-  lines.push("", "## 3. 러닝 기록", "");
-  if (runningLogs.length === 0) {
-    lines.push("- 기록된 러닝이 없습니다.");
-  } else {
-    lines.push("| 날짜 | 유형 | 거리 | 시간 | 페이스 | 케이던스 | 심박(회복) |");
-    lines.push("|---|---|---|---|---|---|---|");
-    for (const r of [...runningLogs]
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 30)) {
-      const hrCol = r.avgHr
-        ? `${r.avgHr}bpm${r.hrDrop1Min ? ` (-${r.hrDrop1Min})` : ""}`
-        : "-";
-      lines.push(
-        `| ${r.date} | ${r.runType} | ${r.distanceKm}km | ${formatDuration(
-          r.durationSec,
-        )} | ${formatPace(r.paceSecKm)} | ${
-          r.cadenceSpm ? `${r.cadenceSpm}spm` : "-"
-        } | ${hrCol} |`,
+    const r = summarizeRunDay(dt, runs);
+    if (r.totalDistanceKm > 0) {
+      const notes = r.runs
+        .map((item) => item.notes)
+        .filter((n): n is string => Boolean(n && n.trim()))
+        .join(" / ");
+      rows.push(
+        [
+          escapeCsvCell(dt),
+          escapeCsvCell(ACTIVITY_META.run.label),
+          "",
+          escapeCsvCell(r.runCount),
+          escapeCsvCell(r.totalDistanceKm),
+          escapeCsvCell(r.totalDurationSec),
+          escapeCsvCell(formatDuration(r.totalDurationSec)),
+          escapeCsvCell(
+            r.avgPaceSecKm !== null ? formatPace(r.avgPaceSecKm) : "",
+          ),
+          escapeCsvCell(notes),
+        ].join(","),
       );
     }
   }
 
-  const restOverrides = sessions.filter(
-    (s) => s.sessionType === "rest_override",
-  ).length;
-  const completedStrength = sessions.filter(
-    (s) => s.sessionType === "strength" && s.status === "completed",
-  ).length;
+  return rows.join("\n");
+}
 
+export function exportSummaryMarkdown(
+  exportedOn: string,
+  sets: WorkoutSet[],
+  durations: ExerciseDuration[],
+  runs: RunningLog[],
+): string {
+  const dates = new Set<string>();
+  for (const s of sets) if (s.reps > 0) dates.add(s.date);
+  for (const r of runs) if (r.distanceKm > 0) dates.add(r.date);
+  const sortedDates = Array.from(dates).sort().reverse();
+
+  const lines: string[] = [
+    `# Cadence 운동 기록 요약 (${exportedOn})`,
+    "",
+    "## 누적 합계",
+    "",
+  ];
+
+  for (const ex of STRENGTH_KEYS) {
+    const exSets = sets.filter((s) => s.exercise === ex && s.reps > 0);
+    const totalReps = exSets.reduce((acc, s) => acc + s.reps, 0);
+    const activeDays = new Set(exSets.map((s) => s.date)).size;
+    const totalDur = durations
+      .filter((d) => d.exercise === ex)
+      .reduce((acc, d) => acc + d.durationSec, 0);
+    lines.push(
+      `- **${ACTIVITY_META[ex].label}**: 총 ${totalReps.toLocaleString()}개 (${activeDays}일${
+        totalDur > 0 ? ` · ${formatDuration(totalDur)}` : ""
+      })`,
+    );
+  }
+
+  const validRuns = runs.filter((r) => r.distanceKm > 0);
+  const totalKm =
+    Math.round(validRuns.reduce((acc, r) => acc + r.distanceKm, 0) * 100) / 100;
+  const totalRunDur = validRuns.reduce((acc, r) => acc + r.durationSec, 0);
+  const runDays = new Set(validRuns.map((r) => r.date)).size;
   lines.push(
-    "",
-    "## 4. 근력 수행 요약",
-    "",
-    `- 완료된 근력 세션: ${completedStrength}회 · 의도적 쉬어가기: ${restOverrides}회 · 누적 세트 기록: ${sets.length}세트`,
-    "",
+    `- **달리기**: 총 ${totalKm}km (${runDays}일${
+      totalRunDur > 0 ? ` · ${formatDuration(totalRunDur)}` : ""
+    })`,
   );
+
+  lines.push("", "## 일자별 기록", "");
+  if (sortedDates.length === 0) {
+    lines.push("- 기록된 운동이 없습니다.");
+  } else {
+    for (const dt of sortedDates) {
+      const chunks: string[] = [];
+      for (const ex of STRENGTH_KEYS) {
+        const s = summarizeStrengthDay(dt, ex, sets, durations);
+        if (s.totalReps > 0) {
+          chunks.push(
+            `${ACTIVITY_META[ex].label} ${s.totalReps}개 (${s.setCount}세트${
+              s.durationSec > 0 ? ` · ${formatDuration(s.durationSec)}` : ""
+            })`,
+          );
+        }
+      }
+      const r = summarizeRunDay(dt, runs);
+      if (r.totalDistanceKm > 0) {
+        chunks.push(
+          `달리기 ${r.totalDistanceKm}km (${formatDuration(r.totalDurationSec)}${
+            r.avgPaceSecKm !== null ? ` · ${formatPace(r.avgPaceSecKm)}` : ""
+          })`,
+        );
+      }
+      if (chunks.length > 0) {
+        lines.push(`- **${dt}**: ${chunks.join(" / ")}`);
+      }
+    }
+  }
 
   return lines.join("\n");
 }

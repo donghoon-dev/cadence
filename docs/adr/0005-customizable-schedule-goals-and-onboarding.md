@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-01
 - **Category**: Product & Domain Architecture
-- **Status**: Accepted
+- **Status**: Superseded by [0007](0007-four-exercise-cumulative-tracker-pivot.md)
 
 ## Context
 
