@@ -2,6 +2,13 @@
 
 All notable changes to **Cadence** are documented here.
 
+## [0.5.0] — 2026-12-03
+
+### Changed
+- **Focus Canvas Minimalist UI (`/today`)**: Replaced the duplicate 2×2 exercise tile grid and nested cards with a single-screen Focus Canvas: compact date header (collapsible 7-day strip + date jumper), 4-activity pill switcher with active dots, calm open-whitespace hero counter + delta, inline editable set chips, and bottom thumb-zone composer (`+5/+10/+20/+50` or `+1/+3/+5/+10` + `세트 입력` / `총합 입력` toggle).
+- **Workout Stopwatch vs. Rest Countdown Split**: Clearly separated count-up workout `스톱워치` (live running pill under hero count, auto-checkpoint on set/total save so elapsed time persists without stopping, plus `+5/+10/+15/+30분` and `분:초` manual backfill) from count-down `휴식 타이머` (`1:00` / `1:30` / `2:00` + `세트 후 자동` toggle). Running follows the same clean layout with collapsible `+ 시간 · 스톱워치` and `+ 메모` drawers.
+- **Calm Editorial `/history`**: Flattened nested card boxes into clean hairline-divided weekly summary, 4-activity pill trend chart, and collapsible `월간 달력` and `데이터 내보내기 · 계정` accordions with zero data or schema changes.
+
 ## [0.4.1] — 2026-12-02
 
 ### Changed

@@ -20,7 +20,7 @@ Legacy `split_squat` rows in local storage or `cadence.workout_sets` normalize a
   - **Retroactive / Total-Only Mode (`총합 기록`)**: Lets users log or replace a day's total reps in one step (`entryKind = "total"`, persisted with `variation = "total"`) without creating artificial sets or skewing `단일 세트 최고` PRs.
   - `todayReps` is the sum of all logged entries on `date` for `exercise`.
   - Deleting or editing any set renumbers remaining sets `1..N` deterministically.
-  - `durationSec` (`0..86400`) is optional and stored per `(date, exercise)` in `cadence.exercise_durations`, accumulated either via the live workout stopwatch (holding Screen Wake Lock) or manual `분:초` entry with `+5/+10/+15/+30분` quick buttons.
+  - `durationSec` (`0..86400`) is optional and stored per `(date, exercise)` in `cadence.exercise_durations`, accumulated either via the count-up workout **스톱워치** (holding Screen Wake Lock and auto-checkpointing elapsed seconds on set/total commit without pausing) or manual `분:초` entry with `+5/+10/+15/+30분` quick buttons. Count-down **휴식 타이머** (`1:00` / `1:30` / `2:00`, plus optional `세트 후 자동` start) is kept cleanly separate from the workout stopwatch.
 - **Running (`run`)**:
   - Duration is **optional** (`durationSec = 0`, `paceSecKm = null` when omitted) so users can log distance-only runs retroactively when they forget to start a timer.
   - Multiple runs on the same `date` sum into `totalDistanceKm` and `totalDurationSec`, with `avgPaceSecKm` calculated across timed runs (`durationSec > 0`).

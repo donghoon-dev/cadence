@@ -1,10 +1,10 @@
 # Current Status & Next Steps
 
-- **Last Updated**: 2026-12-02
-- **Current Version**: **`v0.4.1` (Set Composer, Total-Only & Retroactive Optional-Time Logging)**
+- **Last Updated**: 2026-12-03
+- **Current Version**: **`v0.5.0` (Focus Canvas Minimalist UI & Stopwatch/Rest Split)**
 - **Production URL**: **https://cadence-coral-eta.vercel.app** (`main` push → Vercel `icn1` Seoul auto-deploy)
 - **Repository**: **https://github.com/donghoon-dev/cadence**
-- **Current Phase**: **`v0.4.1` Ready / Deployed** — Upgraded `/today` with a **draft set composer** (accumulate `+20`, `+20` → `40` → tap `기록` to commit 1 set), a dedicated **`총합 기록` mode** for retroactive / daily-total-only logging (persisted via `variation = 'total'` without skewing single-set PRs), **optional running duration** (`supabase/migrations/20261202010000_optional_run_duration.sql`, applied on live Supabase), 1-tap native date picker for past dates, and `+5/+10/+15/+30분` quick manual duration buttons.
+- **Current Phase**: **`v0.5.0` Ready / Deployed** — Redesigned `/today` and `/history` into the "Simple is Best" Focus Canvas (Concept A) with zero schema or data-loss changes: removed duplicate 2×2 tiles and nested card boxes, collapsed weekly strip & optional tools (`스톱워치`, `휴식`, `+ 시간 · 스톱워치`, `+ 메모`), separated count-up workout stopwatch (with auto-checkpoint persistence on set commit) from count-down rest timer, and flattened `/history` with collapsible calendar and data/account accordions.
 
 ---
 
@@ -29,6 +29,11 @@
 - [x] **Set Composer (`세트 기록`)**: Quick-increment buttons (`+5/+10/+20/+50` for pushup/squat; `+1/+3/+5/+10` for pullup) plus `−/+` steppers and direct numeric input accumulate into a draft counter first (`+20` × 2 → `40개`), committing as 1 set only when tapping `기록`, with a 1-tap repeat shortcut for the previous set.
 - [x] **Retroactive / Total-Only Mode (`총합 기록`)**: Dedicated tab to save/update a date's total reps directly (`entryKind: "total"` / `variation = 'total'`) without fake sets or skewing `단일 세트 최고` PRs; native date picker added on the date header and deep-linked `?date=...&activity=...` from `/history`.
 - [x] **Optional Time Everywhere**: Strength manual time editor gains `+5/+10/+15/+30분` quick chips; running logs accept distance-only entries (`durationSec = 0`, `paceSecKm = null`) with `supabase/migrations/20261202010000_optional_run_duration.sql`.
+
+### `v0.5.0` — Focus Canvas Minimalist UI & Stopwatch/Rest Split (2026-12-03)
+- [x] **Focus Canvas `/today` (Concept A)**: Replaced the 2×2 tile grid and nested card chrome with a single-screen Focus Canvas: compact date header (collapsible 7-day strip + native date jumper), 4-activity pill switcher (`팔굽` / `스쿼트` / `풀업` / `달리기`) with active dots, open-whitespace hero counter + previous-session delta, inline-editable set/total chips, and bottom thumb-zone composer with `세트 입력` ↔ `총합 입력` toggle.
+- [x] **Workout Stopwatch vs. Rest Countdown**: Separated count-up workout `스톱워치` (live pill under hero count, background checkpointing on set/total commit, plus `+5/+10/+15/+30분` and `분:초` manual entry) from count-down `휴식 타이머` (`1:00` / `1:30` / `2:00` + `세트 후 자동` toggle). Running mirrors the same progressive-disclosure drawers (`+ 시간 · 스톱워치`, `+ 메모`).
+- [x] **Flattened `/history` & Zero-Migration Data Preservation**: Unified `/history` with hairline-divided weekly summary, 4-activity pill trend chart, and collapsible `월간 달력` and `데이터 내보내기 · 계정` accordions; preserved `cadence` Postgres schema and `cadence:store:v3` local storage with zero data loss.
 
 ---
 

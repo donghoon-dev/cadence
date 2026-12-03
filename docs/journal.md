@@ -40,3 +40,11 @@ Chronological log of engineering and product milestones.
   - Responded to immediate post-launch dogfooding feedback: changed quick-add buttons (`+5/+10/+20/+50` and `+1/+3/+5/+10`) to accumulate into a draft counter first so tapping `+20` twice → `40` → `기록` commits 1 set cleanly, with a 1-tap repeat shortcut for the previous set.
   - Added `총합 기록` mode (`entryKind: "total"`, persisted via existing `cadence.workout_sets.variation = 'total'`) for retroactive/daily-total logging without creating artificial sets or inflating `단일 세트 최고` PRs, plus a native `<input type="date">` picker on the date header and `?date=...&activity=...` deep links from `/history`.
   - Made running duration optional (`durationSec = 0`, `paceSecKm = null`) via `supabase/migrations/20261202010000_optional_run_duration.sql` and added `+5/+10/+15/+30분` quick buttons to strength manual time entry.
+
+## 2026-12-03
+
+- **v0.5.0 (Focus Canvas Minimalist UI — Concept A)**:
+  - Explored 3 interactive low-friction UI/UX prototypes with the user (`Focus Canvas`, `Quiet 4-Row + Bottom Sheet`, `Tactile Live Counter`) and selected & refined **Concept A (Focus Canvas)** for production.
+  - Rebuilt `src/components/today/today-view.tsx` (~1,700 → ~750 lines) around open whitespace and progressive disclosure: collapsible 7-day strip + date jumper under the compact date header, 4-activity pill switcher (`팔굽`/`스쿼트`/`풀업`/`달리기`) with active dots, centered hero count + previous-day delta, inline-editable set/total chips, and thumb-zone composer (`세트 입력` ↔ `총합 입력`).
+  - Explicitly separated count-up workout `스톱워치` (with live running pill + auto-checkpoint save whenever logging a set/total without stopping the stopwatch) from count-down `휴식 타이머` (`1:00`/`1:30`/`2:00` + `세트 후 자동`), and mirrored the collapsible `+ 시간 · 스톱워치` / `+ 메모` pattern for running.
+  - Simplified `src/components/history/history-view.tsx` into hairline-divided weekly stats, 4-activity pill trend view, and collapsible `월간 달력` / `데이터 내보내기 · 계정` accordions, bumping `public/sw.js` to `cadence-shell-v4` with zero DB or localStorage breaking changes.

@@ -1,7 +1,7 @@
 // Cadence App-Shell Service Worker
 // Strictly bypasses OAuth (/auth/*, /sign-in), API routes, and Next.js Server Actions.
 
-const CACHE_NAME = "cadence-shell-v3";
+const CACHE_NAME = "cadence-shell-v4";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [OFFLINE_URL, "/manifest.webmanifest"];
 
