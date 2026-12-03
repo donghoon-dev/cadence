@@ -82,51 +82,50 @@ export function RestTimerBar({
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-0 bottom-[calc(55px+env(safe-area-inset-bottom))] z-30 px-3 pb-2"
+      className="pointer-events-none fixed inset-x-0 top-[calc(10px+env(safe-area-inset-top))] z-50 px-4"
     >
-      <div className="mx-auto flex max-w-md items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2.5 shadow-lg">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted">{timer.label}</span>
-            {wakeLocked && (
-              <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] text-muted">
-                화면 유지
-              </span>
-            )}
-          </div>
-          <p className="font-mono text-xl font-semibold tabular-nums tracking-tight">
-            {isDone ? "휴식 완료 · 다음 세트" : formatDuration(remainingSec)}
-          </p>
+      <div className="animate-sheet-in pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-2 rounded-full bg-foreground/95 px-4 py-2 text-background shadow-[var(--shadow-float)] backdrop-blur-xl">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              isDone ? "bg-accent" : "animate-pulse bg-background/70"
+            }`}
+          />
+          <span className="truncate text-xs opacity-75">
+            {isDone ? "휴식 완료" : timer.label}
+          </span>
+          <span className="font-mono text-base font-semibold tabular-nums tracking-tight">
+            {isDone ? "다음 세트" : formatDuration(remainingSec)}
+          </span>
+          {wakeLocked && !isDone && (
+            <span className="sr-only">화면 유지 중</span>
+          )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onSelectPreset(60)}
-            className="min-h-[44px] rounded-xl border border-border px-2.5 text-xs font-medium text-muted active:bg-surface-muted"
-          >
-            1:00
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectPreset(90)}
-            className="min-h-[44px] rounded-xl border border-border px-2.5 text-xs font-medium text-muted active:bg-surface-muted"
-          >
-            1:30
-          </button>
-          <button
-            type="button"
-            onClick={() => setRemainingSec((prev) => prev + 15)}
-            className="min-h-[44px] rounded-xl border border-border px-2.5 text-xs font-medium text-foreground active:bg-surface-muted"
-          >
-            +15초
-          </button>
+        <div className="flex shrink-0 items-center gap-1">
+          {isDone ? (
+            <button
+              type="button"
+              onClick={() => onSelectPreset(60)}
+              className="pressable min-h-[32px] rounded-full bg-background/15 px-2.5 text-xs font-medium text-background"
+            >
+              1:00 다시
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRemainingSec((prev) => prev + 15)}
+              className="pressable min-h-[32px] rounded-full bg-background/15 px-2.5 font-mono text-xs font-medium tabular-nums text-background"
+            >
+              +15초
+            </button>
+          )}
           <button
             type="button"
             onClick={onDismiss}
-            className="min-h-[44px] rounded-xl bg-accent px-3 text-xs font-semibold text-accent-foreground"
+            className="pressable min-h-[32px] rounded-full bg-background px-3 text-xs font-semibold text-foreground"
           >
-            {isDone ? "닫기" : "건너뛰기"}
+            {isDone ? "닫기" : "종료"}
           </button>
         </div>
       </div>

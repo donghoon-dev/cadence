@@ -1,10 +1,10 @@
 # Current Status & Next Steps
 
 - **Last Updated**: 2026-12-03
-- **Current Version**: **`v0.5.0` (Focus Canvas Minimalist UI & Stopwatch/Rest Split)**
+- **Current Version**: **`v0.5.1` (Apple-Grade Hero, Stopwatch Lap List & Micro-Interactions)**
 - **Production URL**: **https://cadence-coral-eta.vercel.app** (`main` push → Vercel `icn1` Seoul auto-deploy)
 - **Repository**: **https://github.com/donghoon-dev/cadence**
-- **Current Phase**: **`v0.5.0` Ready / Deployed** — Redesigned `/today` and `/history` into the "Simple is Best" Focus Canvas (Concept A) with zero schema or data-loss changes: removed duplicate 2×2 tiles and nested card boxes, collapsed weekly strip & optional tools (`스톱워치`, `휴식`, `+ 시간 · 스톱워치`, `+ 메모`), separated count-up workout stopwatch (with auto-checkpoint persistence on set commit) from count-down rest timer, and flattened `/history` with collapsible calendar and data/account accordions.
+- **Current Phase**: **`v0.5.1` Ready / Deployed** — Elevated the Focus Canvas UI into an Apple-crafted mobile experience: monumental centered hero numerals (`76–84px` light tabular with spring pop), scrollable iOS Stopwatch-style lap list (newest set/run at the top with running cumulative splits & inline tap-to-edit), sliding segmented control pill, tactile press physics, hairline/soft-shadow surfaces, and a top floating Dynamic-Island-inspired rest countdown capsule that never overlaps the thumb keypad.
 
 ---
 

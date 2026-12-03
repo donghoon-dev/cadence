@@ -11,15 +11,15 @@ const NAV_ITEMS = [
       <svg
         aria-hidden="true"
         viewBox="0 0 24 24"
-        className="h-5 w-5"
+        className="h-[21px] w-[21px] transition-transform duration-200"
         fill="none"
         stroke="currentColor"
-        strokeWidth={active ? 2.2 : 1.75}
+        strokeWidth={active ? 2.1 : 1.65}
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        <rect x="4" y="4" width="16" height="16" rx="3.5" />
-        <path d="M8.5 12.2l2.4 2.4 4.8-5" />
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5v4.5l3 1.8" />
       </svg>
     ),
   },
@@ -30,16 +30,16 @@ const NAV_ITEMS = [
       <svg
         aria-hidden="true"
         viewBox="0 0 24 24"
-        className="h-5 w-5"
+        className="h-[21px] w-[21px] transition-transform duration-200"
         fill="none"
         stroke="currentColor"
-        strokeWidth={active ? 2.2 : 1.75}
+        strokeWidth={active ? 2.1 : 1.65}
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        <path d="M6 18V12" />
-        <path d="M12 18V8" />
-        <path d="M18 18V5" />
+        <path d="M6.5 18v-5.5" />
+        <path d="M12 18V9" />
+        <path d="M17.5 18V5.5" />
       </svg>
     ),
   },
@@ -55,9 +55,9 @@ export function BottomNav() {
   return (
     <nav
       aria-label="주요 메뉴"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-hairline bg-background/82 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="mx-auto grid max-w-md grid-cols-2 px-4">
+      <div className="mx-auto grid max-w-md grid-cols-2 px-6">
         {NAV_ITEMS.map((item) => {
           const active =
             pathname === item.href || pathname?.startsWith(`${item.href}/`);
@@ -65,8 +65,8 @@ export function BottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
-                active ? "text-accent" : "text-muted hover:text-foreground"
+              className={`pressable flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium tracking-tight transition-colors ${
+                active ? "text-foreground" : "text-muted/80 hover:text-foreground"
               }`}
             >
               {item.icon(Boolean(active))}

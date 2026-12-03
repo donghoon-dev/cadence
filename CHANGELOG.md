@@ -2,6 +2,12 @@
 
 All notable changes to **Cadence** are documented here.
 
+## [0.5.1] — 2026-12-03
+
+### Changed
+- **Apple-Grade Hero & Stopwatch Lap List (`/today`)**: Enlarged the primary hero numeral (`76–84px` light tabular typography with vertical centering when empty and a subtle spring pop animation on update) and replaced circular set chips with a scrollable iOS Stopwatch-style lap list (newest set at the top, running cumulative totals, subtle best-lap highlight, fade-out scroll mask, and tap-to-edit inline rows).
+- **Tactile Micro-Interactions & Floating Rest Capsule**: Added a sliding iOS-style segmented control indicator on `/today` and `/history`, hairline dividers with soft surface elevation, spring press physics (`pressable`), subtle haptic taps, and moved `RestTimerBar` to a top floating capsule so it never blocks the thumb keypad.
+
 ## [0.5.0] — 2026-12-03
 
 ### Changed

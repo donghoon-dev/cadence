@@ -68,6 +68,11 @@ export function HistoryView() {
   const [deleting, setDeleting] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
 
+  const activeActivityIndex = Math.max(
+    0,
+    ACTIVITY_KEYS.indexOf(selectedActivity),
+  );
+
   const weekly = computeWeeklyComparison(
     todayIso,
     store.sets,
@@ -145,18 +150,18 @@ export function HistoryView() {
   const activeDayDelta = weekly.thisWeekActiveDays - weekly.lastWeekActiveDays;
 
   return (
-    <div className="mx-auto max-w-md space-y-6 px-4 pt-5 pb-28">
+    <div className="mx-auto max-w-md space-y-6 px-5 pt-5 pb-28">
       {/* 1. Weekly Summary Header + Flat 2x2 Grid */}
       <section className="space-y-3">
         <header className="flex items-baseline justify-between gap-2">
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">이번 주</h1>
+            <h1 className="text-xl font-semibold tracking-tight">이번 주</h1>
             <p className="text-xs text-muted">
               {formatShortMonthDay(weekly.weekStart)} ~{" "}
               {formatShortMonthDay(weekly.weekEnd)}
             </p>
           </div>
-          <p className="text-right font-mono text-xs tabular-nums text-muted">
+          <p className="text-right text-xs tabular-nums text-muted">
             <span className="font-semibold text-foreground">
               {weekly.thisWeekActiveDays}일
             </span>{" "}
@@ -170,7 +175,7 @@ export function HistoryView() {
           </p>
         </header>
 
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-border py-4">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-hairline py-4">
           {weekly.items.map((item) => {
             const hasThisWeek = item.thisWeekTotal > 0;
             const hasEither =
@@ -184,20 +189,20 @@ export function HistoryView() {
                   setSelectedActivity(item.key);
                   setVisibleHistoryCount(6);
                 }}
-                className="text-left transition-opacity active:opacity-75"
+                className="pressable text-left"
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs text-muted">{item.label}</span>
                   {item.thisWeekDurationSec > 0 && (
-                    <span className="font-mono text-[11px] tabular-nums text-muted">
+                    <span className="text-[11px] tabular-nums text-muted">
                       {formatDurationCompact(item.thisWeekDurationSec)}
                     </span>
                   )}
                 </div>
                 <div className="mt-0.5 flex items-baseline gap-1.5">
                   <span
-                    className={`font-mono text-xl font-semibold tabular-nums ${
-                      hasThisWeek ? "text-foreground" : "text-muted/50"
+                    className={`text-2xl font-light tracking-tight tabular-nums ${
+                      hasThisWeek ? "text-foreground" : "text-muted/45"
                     }`}
                   >
                     {item.thisWeekTotal}
@@ -207,9 +212,9 @@ export function HistoryView() {
                   </span>
                   {hasEither && (
                     <span
-                      className={`font-mono text-xs tabular-nums ${
+                      className={`text-xs tabular-nums ${
                         item.delta > 0
-                          ? "font-medium text-accent"
+                          ? "font-semibold text-accent"
                           : "text-muted"
                       }`}
                     >
@@ -227,11 +232,19 @@ export function HistoryView() {
 
       {/* 2. Per-Activity Trend & Personal Bests */}
       <section className="space-y-4">
+        {/* Sliding iOS-Style Segmented Control */}
         <div
           role="tablist"
           aria-label="종목별 추이 선택"
-          className="grid grid-cols-4 gap-1 rounded-2xl bg-surface-muted p-1"
+          className="relative grid grid-cols-4 rounded-2xl bg-surface-muted/90 p-1"
         >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/4)] rounded-[12px] bg-surface shadow-[var(--shadow-soft)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+            style={{
+              transform: `translateX(${activeActivityIndex * 100}%)`,
+            }}
+          />
           {ACTIVITY_KEYS.map((key) => {
             const active = selectedActivity === key;
             return (
@@ -245,10 +258,10 @@ export function HistoryView() {
                   setSelectedActivity(key);
                   setVisibleHistoryCount(6);
                 }}
-                className={`min-h-[38px] rounded-xl text-xs font-medium transition-colors ${
+                className={`relative z-10 min-h-[38px] rounded-[12px] text-[13px] transition-colors duration-200 ${
                   active
-                    ? "bg-surface font-semibold text-foreground shadow-xs"
-                    : "text-muted hover:text-foreground"
+                    ? "font-semibold text-foreground"
+                    : "font-medium text-muted hover:text-foreground"
                 }`}
               >
                 {SHORT_ACTIVITY_LABELS[key]}
@@ -261,7 +274,7 @@ export function HistoryView() {
         <div className="grid grid-cols-3 text-center">
           <div className="px-2">
             <p className="text-[11px] text-muted">누적</p>
-            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+            <p className="mt-0.5 text-lg font-medium tracking-tight tabular-nums">
               {series.cumulativeValue.toLocaleString()}
               <span className="ml-0.5 text-xs font-normal text-muted">
                 {series.unit}
@@ -270,11 +283,11 @@ export function HistoryView() {
             <p className="text-[11px] text-muted">{series.activeDays}일</p>
           </div>
 
-          <div className="border-x border-border px-2">
+          <div className="border-x border-hairline px-2">
             <p className="text-[11px] text-muted">
               {selectedActivity === "run" ? "최장 거리" : "하루 최다"}
             </p>
-            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+            <p className="mt-0.5 text-lg font-medium tracking-tight tabular-nums">
               {series.bestDailyValue !== null ? (
                 <>
                   {series.bestDailyValue}
@@ -297,7 +310,7 @@ export function HistoryView() {
             <p className="text-[11px] text-muted">
               {selectedActivity === "run" ? "최고 페이스" : "1세트 최고"}
             </p>
-            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+            <p className="mt-0.5 text-lg font-medium tracking-tight tabular-nums">
               {selectedActivity === "run" ? (
                 series.bestPaceSecKm !== null ? (
                   formatPace(series.bestPaceSecKm)
@@ -340,20 +353,20 @@ export function HistoryView() {
                 <Link
                   key={pt.date}
                   href={`/today?date=${pt.date}&activity=${selectedActivity}`}
-                  className="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                  className="pressable flex h-full flex-1 flex-col items-center justify-end gap-1.5"
                 >
-                  <span className="font-mono text-[10px] font-medium tabular-nums text-foreground">
+                  <span className="text-[10px] font-medium tabular-nums text-foreground">
                     {pt.value}
                   </span>
                   <div className="flex w-full flex-1 items-end justify-center">
                     <div
                       style={{ height: `${heightPct}%` }}
-                      className={`w-full max-w-[26px] rounded-t-lg transition-all ${
+                      className={`w-full max-w-[24px] rounded-t-lg transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         isLatest ? "bg-accent" : "bg-surface-muted"
                       }`}
                     />
                   </div>
-                  <span className="font-mono text-[10px] tabular-nums text-muted">
+                  <span className="text-[10px] tabular-nums text-muted">
                     {formatShortMonthDay(pt.date)}
                   </span>
                 </Link>
@@ -368,7 +381,7 @@ export function HistoryView() {
 
         {/* Flat Date Rows */}
         {recentReversed.length > 0 && (
-          <div className="divide-y divide-border border-t border-border">
+          <div className="divide-y divide-hairline border-t border-hairline">
             {recentReversed.slice(0, visibleHistoryCount).map((pt) => {
               const sign =
                 pt.deltaFromPrev !== null && pt.deltaFromPrev > 0 ? "+" : "";
@@ -394,18 +407,20 @@ export function HistoryView() {
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs tabular-nums text-muted">
+                      <span className="text-xs tabular-nums text-muted">
                         {formatShortMonthDay(pt.date)}
                       </span>
-                      <span className="font-mono text-sm font-semibold tabular-nums">
+                      <span className="text-[15px] font-semibold tabular-nums">
                         {pt.value}
-                        {series.unit}
+                        <span className="ml-0.5 text-xs font-normal text-muted">
+                          {series.unit}
+                        </span>
                       </span>
                       {pt.deltaFromPrev !== null && (
                         <span
-                          className={`font-mono text-xs tabular-nums ${
+                          className={`text-xs tabular-nums ${
                             pt.deltaFromPrev > 0
-                              ? "font-medium text-accent"
+                              ? "font-semibold text-accent"
                               : "text-muted"
                           }`}
                         >
@@ -420,7 +435,7 @@ export function HistoryView() {
 
                   <Link
                     href={`/today?date=${pt.date}&activity=${selectedActivity}`}
-                    className="flex min-h-[36px] shrink-0 items-center px-2 text-xs font-medium text-muted underline underline-offset-4 hover:text-foreground"
+                    className="pressable flex min-h-[34px] shrink-0 items-center rounded-full bg-surface-muted/80 px-3 text-xs font-medium text-foreground"
                   >
                     열기
                   </Link>
@@ -433,7 +448,7 @@ export function HistoryView() {
                 <button
                   type="button"
                   onClick={() => setVisibleHistoryCount((c) => c + 10)}
-                  className="min-h-[40px] w-full rounded-xl bg-surface-muted text-xs font-medium text-muted"
+                  className="pressable min-h-[40px] w-full rounded-2xl bg-surface-muted/80 text-xs font-medium text-muted"
                 >
                   이전 내역 더 보기 ({recentReversed.length - visibleHistoryCount}
                   건)
@@ -445,7 +460,7 @@ export function HistoryView() {
       </section>
 
       {/* 3. Collapsible Monthly Calendar & Data/Account Footer */}
-      <section className="divide-y divide-border border-t border-border">
+      <section className="divide-y divide-hairline border-t border-hairline">
         {/* Monthly Calendar Accordion */}
         <div>
           <button
@@ -457,17 +472,23 @@ export function HistoryView() {
               월간 달력 ({calYear}년 {calMonth0 + 1}월 · {activeDaysInMonth}일
               운동)
             </span>
-            <span className="text-muted">{calendarOpen ? "▴" : "▾"}</span>
+            <span
+              className={`text-muted transition-transform duration-200 ${
+                calendarOpen ? "rotate-180" : ""
+              }`}
+            >
+              ▾
+            </span>
           </button>
 
           {calendarOpen && (
-            <div className="space-y-3 pb-4">
+            <div className="animate-sheet-in space-y-3 pb-4">
               <div className="flex items-center justify-between">
                 <button
                   type="button"
                   aria-label="이전 달"
                   onClick={() => stepMonth(-1)}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted text-sm"
+                  className="pressable flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted/80 text-sm"
                 >
                   ‹
                 </button>
@@ -478,7 +499,7 @@ export function HistoryView() {
                   type="button"
                   aria-label="다음 달"
                   onClick={() => stepMonth(1)}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted text-sm"
+                  className="pressable flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted/80 text-sm"
                 >
                   ›
                 </button>
@@ -502,19 +523,17 @@ export function HistoryView() {
                       key={cell.date}
                       type="button"
                       onClick={() => setSelectedCalDate(cell.date)}
-                      className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl text-xs transition-colors ${
+                      className={`pressable flex min-h-[42px] flex-col items-center justify-center rounded-xl text-xs transition-colors ${
                         isSelected
                           ? "bg-accent font-semibold text-accent-foreground"
                           : !cell.inCurrentMonth
-                            ? "text-muted/40"
+                            ? "text-muted/35"
                             : isToday
                               ? "bg-surface-muted font-medium text-foreground"
                               : "text-foreground active:bg-surface-muted"
                       }`}
                     >
-                      <span className="font-mono tabular-nums">
-                        {cell.dayNumber}
-                      </span>
+                      <span className="tabular-nums">{cell.dayNumber}</span>
                       <span
                         className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
                           active
@@ -529,7 +548,7 @@ export function HistoryView() {
                 })}
               </div>
 
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-3">
+              <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface p-3.5 shadow-[var(--shadow-soft)] ring-1 ring-hairline">
                 <div className="min-w-0 space-y-0.5">
                   <p className="text-xs font-semibold">
                     {formatKoreanDateHeader(selectedCalDate)}
@@ -550,7 +569,7 @@ export function HistoryView() {
 
                 <Link
                   href={`/today?date=${selectedCalDate}`}
-                  className="flex min-h-[38px] shrink-0 items-center rounded-xl bg-accent px-3 text-xs font-semibold text-accent-foreground"
+                  className="pressable flex min-h-[36px] shrink-0 items-center rounded-full bg-accent px-3.5 text-xs font-semibold text-accent-foreground"
                 >
                   열기
                 </Link>
@@ -567,11 +586,17 @@ export function HistoryView() {
             className="flex min-h-[48px] w-full items-center justify-between text-xs font-medium text-muted"
           >
             <span>데이터 내보내기 · 계정</span>
-            <span>{manageOpen ? "▴" : "▾"}</span>
+            <span
+              className={`transition-transform duration-200 ${
+                manageOpen ? "rotate-180" : ""
+              }`}
+            >
+              ▾
+            </span>
           </button>
 
           {manageOpen && (
-            <div className="space-y-3 pb-4">
+            <div className="animate-sheet-in space-y-3 pb-4">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -586,7 +611,7 @@ export function HistoryView() {
                       "text/csv",
                     )
                   }
-                  className="min-h-[42px] rounded-xl border border-border bg-surface text-xs font-medium text-foreground active:bg-surface-muted"
+                  className="pressable min-h-[42px] rounded-2xl bg-surface text-xs font-medium text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
                 >
                   CSV 내보내기
                 </button>
@@ -604,7 +629,7 @@ export function HistoryView() {
                       "text/markdown",
                     )
                   }
-                  className="min-h-[42px] rounded-xl border border-border bg-surface text-xs font-medium text-foreground active:bg-surface-muted"
+                  className="pressable min-h-[42px] rounded-2xl bg-surface text-xs font-medium text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
                 >
                   Markdown 내보내기
                 </button>
@@ -622,7 +647,7 @@ export function HistoryView() {
                     <button
                       type="button"
                       onClick={() => void handleSignOut()}
-                      className="min-h-[36px] rounded-lg border border-border bg-surface px-2.5 font-medium text-foreground"
+                      className="pressable min-h-[34px] rounded-full bg-surface px-3 font-medium text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
                     >
                       로그아웃
                     </button>
@@ -630,7 +655,7 @@ export function HistoryView() {
                     store.account.configured && (
                       <Link
                         href="/sign-in"
-                        className="flex min-h-[36px] items-center rounded-lg border border-border bg-surface px-2.5 font-medium text-foreground"
+                        className="pressable flex min-h-[34px] items-center rounded-full bg-surface px-3 font-medium text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
                       >
                         로그인
                       </Link>
@@ -641,7 +666,7 @@ export function HistoryView() {
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteStep(true)}
-                      className="min-h-[36px] rounded-lg px-2 text-muted hover:text-foreground"
+                      className="min-h-[34px] rounded-full px-2 text-muted hover:text-foreground"
                     >
                       전체 삭제
                     </button>
@@ -651,14 +676,14 @@ export function HistoryView() {
                         type="button"
                         disabled={deleting}
                         onClick={() => void handleDeleteAllData()}
-                        className="min-h-[36px] rounded-lg bg-warning-bg px-2.5 font-semibold text-warning-fg disabled:opacity-50"
+                        className="pressable min-h-[34px] rounded-full bg-warning-bg px-3 font-semibold text-warning-fg disabled:opacity-50"
                       >
                         {deleting ? "삭제 중..." : "영구 삭제 확인"}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteStep(false)}
-                        className="min-h-[36px] rounded-lg border border-border px-2 text-muted"
+                        className="min-h-[34px] rounded-full bg-surface-muted px-2.5 text-muted"
                       >
                         취소
                       </button>
