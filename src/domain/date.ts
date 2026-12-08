@@ -51,6 +51,17 @@ export function formatShortMonthDay(isoDate: string): string {
   return `${Number(mStr)}.${dStr}`;
 }
 
+export function formatClockTime(
+  isoTimestamp: string | null | undefined,
+): string | null {
+  if (!isoTimestamp) return null;
+  const dt = new Date(isoTimestamp);
+  if (Number.isNaN(dt.getTime())) return null;
+  const hh = String(dt.getHours()).padStart(2, "0");
+  const mm = String(dt.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
 export function formatDuration(totalSec: number): string {
   const clamped = Math.max(0, Math.round(totalSec));
   const hours = Math.floor(clamped / 3600);

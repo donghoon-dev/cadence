@@ -127,6 +127,7 @@ export const workoutSetSchema = z.object({
   setNo: z.number().int().min(1).max(500),
   reps: z.number().int().min(1).max(5000),
   entryKind: workoutEntryKindSchema.default("set"),
+  createdAt: z.string().nullable().optional(),
 });
 
 export type WorkoutSet = z.infer<typeof workoutSetSchema>;
@@ -147,6 +148,7 @@ export const runningLogSchema = z.object({
   durationSec: z.number().int().min(0).max(36000),
   paceSecKm: z.number().int().min(1).max(3600).nullable().default(null),
   notes: z.string().nullable().default(null),
+  createdAt: z.string().nullable().optional(),
 });
 
 export type RunningLog = z.infer<typeof runningLogSchema>;

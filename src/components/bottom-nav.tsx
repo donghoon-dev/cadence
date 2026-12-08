@@ -65,8 +65,10 @@ export function BottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              className={`pressable flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium tracking-tight transition-colors ${
-                active ? "text-foreground" : "text-muted/80 hover:text-foreground"
+              className={`pressable flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[11px] tracking-tight transition-colors ${
+                active
+                  ? "font-semibold text-foreground"
+                  : "font-medium text-muted/55 hover:text-foreground"
               }`}
             >
               {item.icon(Boolean(active))}

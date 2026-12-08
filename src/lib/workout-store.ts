@@ -194,6 +194,7 @@ function parseStoredSnapshot(raw: string): WorkoutDataSnapshot | null {
         setNo: Number(rec.setNo ?? 1),
         reps: Math.round(reps),
         entryKind: rec.entryKind === "total" ? "total" : "set",
+        createdAt: typeof rec.createdAt === "string" ? rec.createdAt : null,
       });
       return res.success ? [res.data] : [];
     });
@@ -223,6 +224,7 @@ function parseStoredSnapshot(raw: string): WorkoutDataSnapshot | null {
         durationSec,
         paceSecKm,
         notes: rec.notes ? String(rec.notes) : null,
+        createdAt: typeof rec.createdAt === "string" ? rec.createdAt : null,
       });
       return res.success ? [res.data] : [];
     });
@@ -799,6 +801,7 @@ function commitExerciseSetsForDate(
     id: string;
     reps: number;
     entryKind: WorkoutEntryKind;
+    createdAt?: string | null;
   }>,
 ): void {
   const current = readSnapshot();
@@ -817,6 +820,7 @@ function commitExerciseSetsForDate(
       setNo: idx + 1,
       reps: Math.max(1, Math.min(5000, Math.round(s.reps))),
       entryKind: s.entryKind,
+      createdAt: s.createdAt ?? null,
     }));
 
   const otherSets = current.sets.filter(
@@ -864,11 +868,17 @@ export function appendStrengthSet(
       id: s.id,
       reps: s.reps,
       entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+      createdAt: s.createdAt ?? null,
     }));
 
   commitExerciseSetsForDate(date, exercise, [
     ...existing,
-    { id: makeId(), reps: clamped, entryKind: "set" },
+    {
+      id: makeId(),
+      reps: clamped,
+      entryKind: "set",
+      createdAt: new Date().toISOString(),
+    },
   ]);
 }
 
@@ -884,7 +894,12 @@ export function setStrengthDailyTotal(
   }
   const clamped = Math.max(1, Math.min(5000, rounded));
   commitExerciseSetsForDate(date, exercise, [
-    { id: makeId(), reps: clamped, entryKind: "total" },
+    {
+      id: makeId(),
+      reps: clamped,
+      entryKind: "total",
+      createdAt: new Date().toISOString(),
+    },
   ]);
 }
 
@@ -908,6 +923,7 @@ export function updateStrengthSetReps(
             id: s.id,
             reps: s.reps,
             entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+            createdAt: s.createdAt ?? null,
           }))
       : existing.map((s) =>
           s.id === setId
@@ -915,11 +931,13 @@ export function updateStrengthSetReps(
                 id: s.id,
                 reps: Math.min(5000, rounded),
                 entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+                createdAt: s.createdAt ?? null,
               }
             : {
                 id: s.id,
                 reps: s.reps,
                 entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+                createdAt: s.createdAt ?? null,
               },
         );
 
@@ -946,6 +964,7 @@ export function removeStrengthSet(
       id: s.id,
       reps: s.reps,
       entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+      createdAt: s.createdAt ?? null,
     }));
 
   commitExerciseSetsForDate(date, exercise, remaining);
@@ -1030,6 +1049,7 @@ export function addRunningLogEntry(input: {
     paceSecKm:
       durationSec > 0 ? calculatePaceSecPerKm(distanceKm, durationSec) : null,
     notes: input.notes?.trim() ? input.notes.trim() : null,
+    createdAt: nowIso,
   };
 
   const nextSessions = existingRunSession
@@ -1097,6 +1117,7 @@ export function updateRunningLogEntry(input: {
     paceSecKm:
       durationSec > 0 ? calculatePaceSecPerKm(distanceKm, durationSec) : null,
     notes: input.notes?.trim() ? input.notes.trim() : null,
+    createdAt: target.createdAt ?? null,
   };
 
   const nextSessions = existingRunSession

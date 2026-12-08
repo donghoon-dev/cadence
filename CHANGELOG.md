@@ -2,6 +2,15 @@
 
 All notable changes to **Cadence** are documented here.
 
+## [0.6.0] — 2026-12-08
+
+### Added
+- **Per-Set & Per-Run Recorded Timestamps (`HH:mm`)**: Preserved `created_at` (`createdAt`) across local store mutations, Supabase inserts/upserts, and cloud hydration, displaying aligned 24-hour clock times beside each set and run in the Stopwatch Lap list.
+
+### Changed
+- **Decluttered Unified Composer Dock (`/today`)**: Consolidated 7+ shadowed/ringed bottom controls into a single sculptural composer dock (`rounded-[24px]`) with flat tonal quick-add keys, promoted 1-tap repeat (`+{last} 기록`) directly into the primary accent CTA (removing the extra `+N 바로` pill), removed duplicate hero/stopwatch pills, and flattened the bottom utility strip into 3 quiet borderless text links.
+- **Stronger Visual Hierarchy & Accent Contrast (`globals.css`, `/today`, `/history`)**: Upgraded light/dark accent contrast (`#156346` / `#4ec492`), strengthened hero numerals (`72–80px` semibold with dim zero-state and single-line typographic delta), replaced 6 repetitive `열기` pills on `/history` with full-row chevron links, boosted bar-chart contrast, and fixed the dark rest-timer completion indicator.
+
 ## [0.5.2] — 2026-12-08
 
 ### Fixed

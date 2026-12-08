@@ -194,6 +194,7 @@ export function HistoryView() {
             const hasEither =
               item.thisWeekTotal > 0 || item.lastWeekTotal > 0;
             const sign = item.delta > 0 ? "+" : "";
+            const isSelected = selectedActivity === item.key;
             return (
               <button
                 key={item.key}
@@ -205,17 +206,26 @@ export function HistoryView() {
                 className="pressable text-left"
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs text-muted">{item.label}</span>
+                  <span
+                    className={`flex items-center gap-1.5 text-xs ${
+                      isSelected ? "font-semibold text-foreground" : "text-muted"
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {isSelected && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                    )}
+                  </span>
                   {item.thisWeekDurationSec > 0 && (
                     <span className="text-[11px] tabular-nums text-muted">
                       {formatDurationCompact(item.thisWeekDurationSec)}
                     </span>
                   )}
                 </div>
-                <div className="mt-0.5 flex items-baseline gap-1.5">
+                <div className="mt-1 flex items-baseline gap-1.5">
                   <span
-                    className={`text-2xl font-light tracking-tight tabular-nums ${
-                      hasThisWeek ? "text-foreground" : "text-muted/45"
+                    className={`text-[26px] leading-tight font-semibold tracking-[-0.03em] tabular-nums ${
+                      hasThisWeek ? "text-foreground" : "text-foreground/22"
                     }`}
                   >
                     {item.thisWeekTotal}
@@ -287,7 +297,7 @@ export function HistoryView() {
         <div className="grid grid-cols-3 text-center">
           <div className="px-2">
             <p className="text-[11px] text-muted">누적</p>
-            <p className="mt-0.5 text-lg font-medium tracking-tight tabular-nums">
+            <p className="mt-0.5 text-[20px] font-semibold tracking-[-0.02em] tabular-nums">
               {series.cumulativeValue.toLocaleString()}
               <span className="ml-0.5 text-xs font-normal text-muted">
                 {series.unit}
@@ -300,7 +310,7 @@ export function HistoryView() {
             <p className="text-[11px] text-muted">
               {selectedActivity === "run" ? "최장 거리" : "하루 최다"}
             </p>
-            <p className="mt-0.5 text-lg font-medium tracking-tight tabular-nums">
+            <p className="mt-0.5 text-[20px] font-semibold tracking-[-0.02em] tabular-nums">
               {series.bestDailyValue !== null ? (
                 <>
                   {series.bestDailyValue}
@@ -323,7 +333,7 @@ export function HistoryView() {
             <p className="text-[11px] text-muted">
               {selectedActivity === "run" ? "최고 페이스" : "1세트 최고"}
             </p>
-            <p className="mt-0.5 text-lg font-medium tracking-tight tabular-nums">
+            <p className="mt-0.5 text-[20px] font-semibold tracking-[-0.02em] tabular-nums">
               {selectedActivity === "run" ? (
                 series.bestPaceSecKm !== null ? (
                   formatPace(series.bestPaceSecKm)
@@ -353,7 +363,7 @@ export function HistoryView() {
           </div>
         </div>
 
-        {/* Clean Bar Chart */}
+        {/* Clean High-Contrast Bar Chart */}
         {chartPoints.length > 0 ? (
           <div className="flex h-32 items-end gap-2 px-1 pt-4 pb-1">
             {chartPoints.map((pt, idx) => {
@@ -368,18 +378,30 @@ export function HistoryView() {
                   href={`/today?date=${pt.date}&activity=${selectedActivity}`}
                   className="pressable flex h-full flex-1 flex-col items-center justify-end gap-1.5"
                 >
-                  <span className="text-[10px] font-medium tabular-nums text-foreground">
+                  <span
+                    className={`text-[10px] tabular-nums ${
+                      isLatest
+                        ? "font-semibold text-accent"
+                        : "font-medium text-muted"
+                    }`}
+                  >
                     {pt.value}
                   </span>
-                  <div className="flex w-full flex-1 items-end justify-center">
+                  <div className="flex w-full flex-1 items-end justify-center border-b border-hairline">
                     <div
                       style={{ height: `${heightPct}%` }}
-                      className={`w-full max-w-[24px] rounded-t-lg transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        isLatest ? "bg-accent" : "bg-surface-muted"
+                      className={`w-full max-w-[24px] rounded-t-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isLatest
+                          ? "bg-accent"
+                          : "bg-foreground/15 dark:bg-foreground/18"
                       }`}
                     />
                   </div>
-                  <span className="text-[10px] tabular-nums text-muted">
+                  <span
+                    className={`text-[10px] tabular-nums ${
+                      isLatest ? "font-medium text-foreground" : "text-muted"
+                    }`}
+                  >
                     {formatShortMonthDay(pt.date)}
                   </span>
                 </Link>
@@ -392,7 +414,7 @@ export function HistoryView() {
           </p>
         )}
 
-        {/* Flat Date Rows */}
+        {/* Full-Row Interactive Date Rows */}
         {recentReversed.length > 0 && (
           <div className="divide-y divide-hairline border-t border-hairline">
             {recentReversed.slice(0, visibleHistoryCount).map((pt) => {
@@ -406,7 +428,7 @@ export function HistoryView() {
                           ? ` · ${formatPace(pt.paceSecKm)}`
                           : ""
                       }`
-                    : "시간 미입력"
+                    : ""
                   : `${pt.isTotalOnly ? "총합" : `${pt.entryCount}세트`}${
                       pt.durationSec > 0
                         ? ` · ${formatDurationCompact(pt.durationSec)}`
@@ -414,13 +436,14 @@ export function HistoryView() {
                     }`;
 
               return (
-                <div
+                <Link
                   key={pt.date}
-                  className="flex items-center justify-between gap-2 py-3"
+                  href={`/today?date=${pt.date}&activity=${selectedActivity}`}
+                  className="flex min-h-[54px] items-center justify-between gap-2 px-0.5 py-2.5 transition-colors active:bg-surface-muted/40"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs tabular-nums text-muted">
+                    <div className="flex items-baseline gap-2">
+                      <span className="w-[38px] shrink-0 text-xs tabular-nums text-muted">
                         {formatShortMonthDay(pt.date)}
                       </span>
                       <span className="text-[15px] font-semibold tabular-nums">
@@ -443,25 +466,29 @@ export function HistoryView() {
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-xs text-muted">{detailText}</p>
+                    {detailText && (
+                      <p className="mt-0.5 pl-[46px] text-xs text-muted">
+                        {detailText}
+                      </p>
+                    )}
                   </div>
 
-                  <Link
-                    href={`/today?date=${pt.date}&activity=${selectedActivity}`}
-                    className="pressable flex min-h-[34px] shrink-0 items-center rounded-full bg-surface-muted/80 px-3 text-xs font-medium text-foreground"
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 pl-2 text-base text-muted/45"
                   >
-                    열기
-                  </Link>
-                </div>
+                    ›
+                  </span>
+                </Link>
               );
             })}
 
             {recentReversed.length > visibleHistoryCount && (
-              <div className="pt-3">
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={() => setVisibleHistoryCount((c) => c + 10)}
-                  className="pressable min-h-[40px] w-full rounded-2xl bg-surface-muted/80 text-xs font-medium text-muted"
+                  className="pressable min-h-[42px] w-full text-xs font-medium text-muted hover:text-foreground"
                 >
                   이전 내역 더 보기 ({recentReversed.length - visibleHistoryCount}
                   건)
@@ -501,7 +528,7 @@ export function HistoryView() {
                   type="button"
                   aria-label="이전 달"
                   onClick={() => stepMonth(-1)}
-                  className="pressable flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted/80 text-sm"
+                  className="pressable flex h-9 w-9 items-center justify-center rounded-full text-lg text-muted hover:text-foreground active:bg-surface-muted"
                 >
                   ‹
                 </button>
@@ -512,7 +539,7 @@ export function HistoryView() {
                   type="button"
                   aria-label="다음 달"
                   onClick={() => stepMonth(1)}
-                  className="pressable flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted/80 text-sm"
+                  className="pressable flex h-9 w-9 items-center justify-center rounded-full text-lg text-muted hover:text-foreground active:bg-surface-muted"
                 >
                   ›
                 </button>
@@ -624,7 +651,7 @@ export function HistoryView() {
                       "text/csv",
                     )
                   }
-                  className="pressable min-h-[42px] rounded-2xl bg-surface text-xs font-medium text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
+                  className="pressable min-h-[42px] rounded-xl bg-surface-muted/75 text-xs font-medium text-foreground"
                 >
                   CSV 내보내기
                 </button>
@@ -642,7 +669,7 @@ export function HistoryView() {
                       "text/markdown",
                     )
                   }
-                  className="pressable min-h-[42px] rounded-2xl bg-surface text-xs font-medium text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
+                  className="pressable min-h-[42px] rounded-xl bg-surface-muted/75 text-xs font-medium text-foreground"
                 >
                   Markdown 내보내기
                 </button>
@@ -679,7 +706,7 @@ export function HistoryView() {
                     <button
                       type="button"
                       onClick={() => void handleSignOut()}
-                      className="pressable min-h-[34px] rounded-full bg-surface px-3 font-medium text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
+                      className="pressable min-h-[34px] rounded-full bg-surface-muted/75 px-3 font-medium text-foreground"
                     >
                       로그아웃
                     </button>
@@ -687,7 +714,7 @@ export function HistoryView() {
                     store.account.configured && (
                       <Link
                         href="/sign-in"
-                        className="pressable flex min-h-[34px] items-center rounded-full bg-surface px-3 font-medium text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
+                        className="pressable flex min-h-[34px] items-center rounded-full bg-surface-muted/75 px-3 font-medium text-foreground"
                       >
                         로그인
                       </Link>

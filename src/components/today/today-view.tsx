@@ -14,6 +14,7 @@ import {
   computeRunDelta,
   computeStrengthDelta,
   computeWeekStrip,
+  formatClockTime,
   formatDuration,
   formatDurationCompact,
   formatKoreanDateHeader,
@@ -531,7 +532,7 @@ export function TodayView() {
             <button
               type="button"
               onClick={() => handleSelectDate(todayIso)}
-              className="pressable min-h-[34px] rounded-full bg-accent-soft px-3 text-xs font-semibold text-accent"
+              className="pressable min-h-[38px] px-2 text-[13px] font-semibold text-accent"
             >
               오늘
             </button>
@@ -735,81 +736,61 @@ export function TodayView() {
               <div className="flex min-h-0 flex-1 flex-col">
                 <section
                   className={`flex flex-col items-center justify-center text-center transition-all duration-300 ${
-                    hasLaps ? "shrink-0 py-6 sm:py-8" : "flex-1 py-4"
+                    hasLaps ? "shrink-0 py-5 sm:py-6" : "flex-1 py-4"
                   }`}
                 >
-                  <div className="flex min-h-[22px] items-center justify-center gap-2">
-                    <h1 className="text-xs font-medium tracking-wide text-muted">
-                      {meta.label}
-                    </h1>
-                    {delta.isNewDailyBest && (
-                      <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
-                        최고 기록
-                      </span>
-                    )}
-                  </div>
+                  <h1 className="sr-only">{meta.label}</h1>
 
                   {/* Monumental Apple-style Numeral */}
                   <div
                     key={`${daySummary.totalReps}`}
-                    className="animate-count-pop mt-1.5 flex items-baseline justify-center gap-1.5"
+                    className="animate-count-pop flex items-baseline justify-center gap-1"
                   >
-                    <span className="text-[76px] leading-none font-light tracking-[-0.045em] tabular-nums sm:text-[84px]">
+                    <span
+                      className={`text-[72px] leading-[0.95] font-semibold tracking-[-0.04em] tabular-nums transition-colors sm:text-[80px] ${
+                        daySummary.totalReps > 0
+                          ? "text-foreground"
+                          : "text-foreground/22"
+                      }`}
+                    >
                       {daySummary.totalReps}
                     </span>
-                    <span className="text-xl font-normal text-muted/80">
+                    <span className="text-[20px] font-medium text-muted/70">
                       개
                     </span>
                   </div>
 
-                  {/* Delta + Live Draft Preview */}
-                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                    <span
-                      className={`text-xs ${
-                        deltaPositive
-                          ? "rounded-full bg-accent-soft px-2.5 py-0.5 font-semibold text-accent"
-                          : "text-muted"
-                      }`}
-                    >
-                      {deltaLine}
-                    </span>
+                  {/* Single Clean Typographic Delta Line */}
+                  <p
+                    className={`mt-2.5 text-[13px] tracking-[-0.01em] tabular-nums ${
+                      deltaPositive || delta.isNewDailyBest
+                        ? "font-semibold text-accent"
+                        : "font-medium text-muted"
+                    }`}
+                  >
+                    {deltaPositive && delta.isNewDailyBest
+                      ? `${deltaLine} · 최고 기록`
+                      : delta.isNewDailyBest && daySummary.totalReps > 0
+                        ? `${deltaLine} · 최고 기록`
+                        : deltaLine}
+                  </p>
 
-                    {activeMode === "set" && setDraftNum > 0 && (
-                      <span className="animate-sheet-in rounded-full bg-surface px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline">
-                        +{setDraftNum} 대기
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Live Stopwatch Pill */}
-                  {isWatchActive ? (
+                  {/* Single Live Stopwatch Indicator (only when actively running) */}
+                  {isWatchActive && (
                     <button
                       type="button"
                       onClick={() => toggleStrengthStopwatch(exercise)}
-                      className="pressable mt-3 inline-flex min-h-[34px] items-center gap-2 rounded-full bg-warning-bg px-3.5 text-xs font-medium text-warning-fg"
+                      className="pressable mt-2.5 inline-flex min-h-[30px] items-center gap-1.5 text-xs font-semibold text-warning-fg"
                     >
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
-                      <span className="font-mono font-semibold tabular-nums">
+                      <span className="font-mono tabular-nums">
                         {formatDuration(effectiveDurationSec)}
                       </span>
-                      <span>일시정지</span>
+                      <span className="font-medium opacity-75">일시정지</span>
                       {wakeLocked && (
-                        <span className="opacity-70">· 화면 유지</span>
+                        <span className="sr-only">화면 유지 중</span>
                       )}
                     </button>
-                  ) : (
-                    effectiveDurationSec > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => openStopwatchDrawer(effectiveDurationSec)}
-                        className="pressable mt-2.5 inline-flex min-h-[30px] items-center gap-1.5 rounded-full bg-surface-muted/80 px-3 text-xs text-muted"
-                      >
-                        <span>운동 시간</span>
-                        <span className="font-mono font-semibold tabular-nums text-foreground">
-                          {formatDurationCompact(effectiveDurationSec)}
-                        </span>
-                      </button>
-                    )
                   )}
                 </section>
 
@@ -817,10 +798,10 @@ export function TodayView() {
                 {hasLaps && (
                   <section
                     aria-label="세트 기록 목록"
-                    className="lap-fade-mask no-scrollbar min-h-0 flex-1 overflow-y-auto border-t border-hairline pb-5"
+                    className="lap-fade-mask no-scrollbar min-h-0 flex-1 overflow-y-auto border-t border-hairline pb-4"
                   >
                     <ul className="divide-y divide-hairline">
-                      {lapsNewestFirst.map(({ set: s, cumulative }) => {
+                      {lapsNewestFirst.map(({ set: s, cumulative }, idx) => {
                         const isEditing = editingSetId === s.id;
                         const isTotalRow = s.entryKind === "total";
                         const isBestLap =
@@ -830,8 +811,11 @@ export function TodayView() {
                         const rowLabel = isTotalRow
                           ? daySummary.sets.length > 1
                             ? "이전 총합"
-                            : "총합 기록"
+                            : "총합"
                           : `세트 ${s.setNo}`;
+                        const clockTime = !isTotalRow
+                          ? formatClockTime(s.createdAt)
+                          : null;
 
                         return (
                           <li key={s.id} className="animate-lap-in">
@@ -846,44 +830,50 @@ export function TodayView() {
                                   setEditingSetRepsInput(String(s.reps));
                                 }
                               }}
-                              className={`flex min-h-[48px] w-full items-center justify-between gap-3 px-1 text-left transition-colors ${
+                              className={`flex min-h-[44px] w-full items-center gap-2 px-0.5 text-left transition-colors ${
                                 isEditing
                                   ? "text-foreground"
-                                  : "active:bg-surface-muted/50"
+                                  : "active:bg-surface-muted/40"
                               }`}
                             >
-                              <div className="flex items-center gap-2">
+                              <div className="flex shrink-0 items-baseline gap-2.5">
                                 <span
-                                  className={`text-[13px] font-medium tabular-nums ${
+                                  className={`w-[50px] text-[13px] font-medium tabular-nums ${
                                     isBestLap
                                       ? "text-accent"
                                       : isTotalRow
                                         ? "text-muted"
-                                        : "text-foreground/85"
+                                        : idx === 0
+                                          ? "text-foreground/90"
+                                          : "text-foreground/65"
                                   }`}
                                 >
                                   {rowLabel}
                                 </span>
-                                {isBestLap && (
-                                  <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                                {clockTime && (
+                                  <span className="text-[12px] tabular-nums text-muted/65">
+                                    {clockTime}
+                                  </span>
                                 )}
                               </div>
 
-                              <div className="flex items-baseline gap-3 tabular-nums">
+                              <div className="ml-auto flex shrink-0 items-baseline gap-3 tabular-nums">
                                 {lapsNewestFirst.length > 1 && (
-                                  <span className="text-xs text-muted/75">
+                                  <span className="text-[11px] text-muted/60">
                                     누적 {cumulative}
                                   </span>
                                 )}
                                 <span
-                                  className={`min-w-[54px] text-right text-[15px] font-semibold ${
+                                  className={`min-w-[48px] text-right text-[16px] font-semibold tracking-tight ${
                                     isBestLap
                                       ? "text-accent"
-                                      : "text-foreground"
+                                      : idx === 0
+                                        ? "text-foreground"
+                                        : "text-foreground/85"
                                   }`}
                                 >
                                   {s.reps}
-                                  <span className="ml-0.5 text-xs font-normal text-muted">
+                                  <span className="ml-0.5 text-[12px] font-normal text-muted">
                                     개
                                   </span>
                                 </span>
@@ -891,7 +881,7 @@ export function TodayView() {
                             </button>
 
                             {isEditing && (
-                              <div className="animate-sheet-in mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface px-3 py-2 shadow-[var(--shadow-soft)] ring-1 ring-hairline">
+                              <div className="animate-sheet-in mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface px-3 py-2 ring-1 ring-border">
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
@@ -907,7 +897,7 @@ export function TodayView() {
                                       );
                                       setEditingSetRepsInput(String(next));
                                     }}
-                                    className="pressable flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted text-sm font-semibold"
+                                    className="pressable flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted/80 text-sm font-semibold"
                                   >
                                     −
                                   </button>
@@ -929,7 +919,7 @@ export function TodayView() {
                                         );
                                       }
                                     }}
-                                    className="h-9 w-16 rounded-xl bg-background px-2 text-center text-sm font-semibold tabular-nums ring-1 ring-hairline focus:ring-accent focus:outline-none"
+                                    className="h-9 w-16 rounded-xl bg-background px-2 text-center text-sm font-semibold tabular-nums ring-1 ring-border focus:ring-accent focus:outline-none"
                                   />
                                   <button
                                     type="button"
@@ -945,13 +935,13 @@ export function TodayView() {
                                       );
                                       setEditingSetRepsInput(String(next));
                                     }}
-                                    className="pressable flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted text-sm font-semibold"
+                                    className="pressable flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted/80 text-sm font-semibold"
                                   >
                                     +
                                   </button>
                                 </div>
 
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-2">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -970,7 +960,7 @@ export function TodayView() {
                                   <button
                                     type="button"
                                     onClick={() => setEditingSetId(null)}
-                                    className="pressable h-9 rounded-xl bg-surface-muted px-3 text-xs font-medium text-foreground"
+                                    className="pressable h-9 px-2 text-xs font-semibold text-accent"
                                   >
                                     완료
                                   </button>
@@ -986,16 +976,16 @@ export function TodayView() {
               </div>
 
               {/* Bottom Thumb Dock */}
-              <div className="shrink-0 space-y-2.5 pt-2">
+              <div className="shrink-0 space-y-2 pt-2">
                 {/* Collapsible Stopwatch / Rest Timer Drawer */}
                 {openTool === "stopwatch" && (
-                  <section className="animate-sheet-in space-y-3 rounded-2xl bg-surface p-3.5 shadow-[var(--shadow-soft)] ring-1 ring-hairline">
+                  <section className="animate-sheet-in space-y-3 rounded-[22px] bg-surface p-3.5 ring-1 ring-border">
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-[11px] font-medium text-muted">
                           운동 스톱워치
                         </p>
-                        <p className="text-2xl font-light tracking-tight tabular-nums">
+                        <p className="text-2xl font-semibold tracking-tight tabular-nums">
                           {formatDuration(effectiveDurationSec)}
                         </p>
                       </div>
@@ -1025,7 +1015,7 @@ export function TodayView() {
                               setDurationMinInput("");
                               setDurationSecInput("");
                             }}
-                            className="pressable min-h-[38px] rounded-full bg-surface-muted px-3 text-xs text-muted"
+                            className="pressable min-h-[38px] px-2.5 text-xs font-medium text-muted"
                           >
                             지움
                           </button>
@@ -1040,7 +1030,7 @@ export function TodayView() {
                             key={m}
                             type="button"
                             onClick={() => addQuickMinutes(exercise, m)}
-                            className="pressable min-h-[36px] rounded-xl bg-surface-muted/80 text-xs font-medium tabular-nums text-foreground"
+                            className="pressable min-h-[36px] rounded-xl bg-surface-muted/75 text-xs font-semibold tabular-nums text-foreground"
                           >
                             +{m}분
                           </button>
@@ -1055,7 +1045,7 @@ export function TodayView() {
                           placeholder="분"
                           value={durationMinInput}
                           onChange={(e) => setDurationMinInput(e.target.value)}
-                          className="h-9 w-16 rounded-xl bg-background px-2 text-center text-xs tabular-nums ring-1 ring-hairline focus:ring-accent focus:outline-none"
+                          className="h-9 w-16 rounded-xl bg-background px-2 text-center text-xs font-medium tabular-nums ring-1 ring-border focus:ring-accent focus:outline-none"
                         />
                         <span className="text-xs text-muted">분</span>
                         <input
@@ -1066,7 +1056,7 @@ export function TodayView() {
                           placeholder="초"
                           value={durationSecInput}
                           onChange={(e) => setDurationSecInput(e.target.value)}
-                          className="h-9 w-16 rounded-xl bg-background px-2 text-center text-xs tabular-nums ring-1 ring-hairline focus:ring-accent focus:outline-none"
+                          className="h-9 w-16 rounded-xl bg-background px-2 text-center text-xs font-medium tabular-nums ring-1 ring-border focus:ring-accent focus:outline-none"
                         />
                         <span className="text-xs text-muted">초</span>
                         <button
@@ -1082,22 +1072,22 @@ export function TodayView() {
                 )}
 
                 {openTool === "rest" && (
-                  <section className="animate-sheet-in space-y-2.5 rounded-2xl bg-surface p-3.5 shadow-[var(--shadow-soft)] ring-1 ring-hairline">
+                  <section className="animate-sheet-in space-y-2.5 rounded-[22px] bg-surface p-3.5 ring-1 ring-border">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium">휴식 타이머</span>
+                      <span className="text-xs font-semibold">휴식 타이머</span>
                       <button
                         type="button"
                         onClick={toggleAutoRest}
                         className={`pressable min-h-[30px] rounded-full px-3 text-xs font-medium transition-colors ${
                           autoRestEnabled
                             ? "bg-accent text-accent-foreground"
-                            : "bg-surface-muted text-muted"
+                            : "bg-surface-muted/80 text-muted"
                         }`}
                       >
                         세트 후 자동 {autoRestEnabled ? "켜짐" : "꺼짐"}
                       </button>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
                       {[60, 90, 120].map((sec) => (
                         <button
                           key={sec}
@@ -1105,7 +1095,7 @@ export function TodayView() {
                           onClick={() =>
                             startRestCountdown(sec, `${meta.label} 휴식`)
                           }
-                          className="pressable min-h-[40px] rounded-xl bg-surface-muted/80 text-xs font-semibold tabular-nums text-foreground"
+                          className="pressable min-h-[40px] rounded-xl bg-surface-muted/75 text-xs font-semibold tabular-nums text-foreground"
                         >
                           {formatDuration(sec)}
                         </button>
@@ -1122,166 +1112,179 @@ export function TodayView() {
                     </p>
                   )}
 
-                {/* Draft Input Row */}
-                {activeMode === "set" ? (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (setDraftNum > 0) {
-                        commitSetReps(exercise, setDraftNum);
-                      }
-                    }}
-                    className="flex items-center gap-2"
-                  >
-                    <button
-                      type="button"
-                      aria-label="1개 줄이기"
-                      disabled={setDraftNum <= 0}
-                      onClick={() => adjustSetDraft(-1)}
-                      className="pressable flex h-12 w-11 shrink-0 items-center justify-center rounded-2xl bg-surface text-lg font-light text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline disabled:opacity-35"
-                    >
-                      −
-                    </button>
-
-                    <div className="flex h-12 flex-1 items-center gap-2 rounded-2xl bg-surface px-3.5 shadow-[var(--shadow-soft)] ring-1 ring-hairline focus-within:ring-accent">
-                      <span className="shrink-0 text-xs text-muted">1세트</span>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={5000}
-                        placeholder="0"
-                        aria-label="이번 세트 개수"
-                        value={setDraftInput}
-                        onChange={(e) => setSetDraftInput(e.target.value)}
-                        className="w-full bg-transparent text-center text-xl font-medium tabular-nums focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setSetDraftInput("")}
-                        className={`shrink-0 text-xs text-muted transition-opacity ${
+                {/* Unified Sculptural Composer Dock */}
+                <div className="space-y-2 rounded-[24px] bg-surface p-2.5 ring-1 ring-border">
+                  {activeMode === "set" ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const repsToCommit =
                           setDraftNum > 0
-                            ? "opacity-100"
-                            : "pointer-events-none opacity-0"
-                        }`}
-                      >
-                        지움
-                      </button>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={setDraftNum <= 0}
-                      className="pressable h-12 shrink-0 rounded-2xl bg-accent px-5 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-soft)] disabled:bg-surface-muted disabled:text-muted disabled:shadow-none"
-                    >
-                      기록
-                    </button>
-                  </form>
-                ) : (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      hapticTap(14);
-                      checkpointStopwatchFor(selectedDate, exercise);
-                      setStrengthDailyTotal(
-                        selectedDate,
-                        exercise,
-                        totalDraftNum,
-                      );
-                      setTotalDraftState(null);
-                      setEditingSetId(null);
-                    }}
-                    className="flex items-center gap-2"
-                  >
-                    <button
-                      type="button"
-                      aria-label="1개 줄이기"
-                      disabled={totalDraftNum <= 0}
-                      onClick={() =>
-                        adjustTotalDraft(contextKey, totalDraftNum, -1)
-                      }
-                      className="pressable flex h-12 w-11 shrink-0 items-center justify-center rounded-2xl bg-surface text-lg font-light text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline disabled:opacity-35"
-                    >
-                      −
-                    </button>
-
-                    <div className="flex h-12 flex-1 items-center gap-2 rounded-2xl bg-surface px-3.5 shadow-[var(--shadow-soft)] ring-1 ring-hairline focus-within:ring-accent">
-                      <span className="shrink-0 text-xs text-muted">총합</span>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={5000}
-                        placeholder="0"
-                        aria-label="그날 총 개수"
-                        value={totalDraftStr}
-                        onChange={(e) =>
-                          setTotalDraftState({
-                            contextKey,
-                            value: e.target.value,
-                          })
-                        }
-                        className="w-full bg-transparent text-center text-xl font-medium tabular-nums focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setTotalDraftState({ contextKey, value: "" })
-                        }
-                        className={`shrink-0 text-xs text-muted transition-opacity ${
-                          totalDraftNum > 0
-                            ? "opacity-100"
-                            : "pointer-events-none opacity-0"
-                        }`}
-                      >
-                        지움
-                      </button>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={!totalCanSave}
-                      className="pressable h-12 shrink-0 rounded-2xl bg-accent px-5 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-soft)] disabled:bg-surface-muted disabled:text-muted disabled:shadow-none"
-                    >
-                      저장
-                    </button>
-                  </form>
-                )}
-
-                {/* 4 Tactile Quick-Add Buttons */}
-                <div className="grid grid-cols-4 gap-2">
-                  {meta.quickIncrements.map((inc) => (
-                    <button
-                      key={inc}
-                      type="button"
-                      onClick={() => {
-                        if (activeMode === "set") {
-                          adjustSetDraft(inc);
-                        } else {
-                          adjustTotalDraft(contextKey, totalDraftNum, inc);
+                            ? setDraftNum
+                            : (lastNormalSet?.reps ?? 0);
+                        if (repsToCommit > 0) {
+                          commitSetReps(exercise, repsToCommit);
                         }
                       }}
-                      className="pressable min-h-[48px] rounded-2xl bg-surface text-[15px] font-medium tabular-nums text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
+                      className="flex items-center gap-1.5"
                     >
-                      +{inc}
-                    </button>
-                  ))}
+                      <button
+                        type="button"
+                        aria-label="1개 줄이기"
+                        disabled={setDraftNum <= 0}
+                        onClick={() => adjustSetDraft(-1)}
+                        className="pressable flex h-11 w-10 shrink-0 items-center justify-center rounded-[14px] bg-surface-muted/75 text-base font-medium text-foreground disabled:opacity-30"
+                      >
+                        −
+                      </button>
+
+                      <div className="flex h-11 flex-1 items-center gap-1 px-1.5">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={5000}
+                          placeholder={
+                            lastNormalSet ? String(lastNormalSet.reps) : "0"
+                          }
+                          aria-label="이번 세트 개수"
+                          value={setDraftInput}
+                          onChange={(e) => setSetDraftInput(e.target.value)}
+                          className="w-full bg-transparent text-center text-[22px] font-semibold tabular-nums placeholder:text-muted/35 focus:outline-none"
+                        />
+                        {setDraftNum > 0 && (
+                          <button
+                            type="button"
+                            aria-label="입력 지우기"
+                            onClick={() => setSetDraftInput("")}
+                            className="pressable flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm text-muted/75 hover:text-foreground"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={setDraftNum <= 0 && !lastNormalSet}
+                        className="pressable h-11 min-w-[96px] shrink-0 rounded-[16px] bg-accent px-4 text-[14px] font-semibold tracking-tight tabular-nums text-accent-foreground disabled:bg-surface-muted disabled:text-muted"
+                      >
+                        {setDraftNum > 0
+                          ? `+${setDraftNum} 기록`
+                          : lastNormalSet
+                            ? `+${lastNormalSet.reps} 기록`
+                            : "기록"}
+                      </button>
+                    </form>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        hapticTap(14);
+                        checkpointStopwatchFor(selectedDate, exercise);
+                        setStrengthDailyTotal(
+                          selectedDate,
+                          exercise,
+                          totalDraftNum,
+                        );
+                        setTotalDraftState(null);
+                        setEditingSetId(null);
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        aria-label="1개 줄이기"
+                        disabled={totalDraftNum <= 0}
+                        onClick={() =>
+                          adjustTotalDraft(contextKey, totalDraftNum, -1)
+                        }
+                        className="pressable flex h-11 w-10 shrink-0 items-center justify-center rounded-[14px] bg-surface-muted/75 text-base font-medium text-foreground disabled:opacity-30"
+                      >
+                        −
+                      </button>
+
+                      <div className="flex h-11 flex-1 items-center gap-1 px-1.5">
+                        <span className="shrink-0 text-[11px] font-medium text-muted">
+                          총합
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={5000}
+                          placeholder="0"
+                          aria-label="그날 총 개수"
+                          value={totalDraftStr}
+                          onChange={(e) =>
+                            setTotalDraftState({
+                              contextKey,
+                              value: e.target.value,
+                            })
+                          }
+                          className="w-full bg-transparent text-center text-[22px] font-semibold tabular-nums placeholder:text-muted/35 focus:outline-none"
+                        />
+                        {totalDraftNum > 0 && (
+                          <button
+                            type="button"
+                            aria-label="입력 지우기"
+                            onClick={() =>
+                              setTotalDraftState({ contextKey, value: "" })
+                            }
+                            className="pressable flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm text-muted/75 hover:text-foreground"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={!totalCanSave}
+                        className="pressable h-11 min-w-[88px] shrink-0 rounded-[16px] bg-accent px-4 text-[14px] font-semibold tracking-tight text-accent-foreground disabled:bg-surface-muted disabled:text-muted"
+                      >
+                        저장
+                      </button>
+                    </form>
+                  )}
+
+                  {/* Flat Tonal Quick-Add Keys (Zero Box Clutter) */}
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {meta.quickIncrements.map((inc) => (
+                      <button
+                        key={inc}
+                        type="button"
+                        onClick={() => {
+                          if (activeMode === "set") {
+                            adjustSetDraft(inc);
+                          } else {
+                            adjustTotalDraft(contextKey, totalDraftNum, inc);
+                          }
+                        }}
+                        className="pressable min-h-[44px] rounded-[14px] bg-surface-muted/75 text-[15px] font-semibold tabular-nums text-foreground"
+                      >
+                        +{inc}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                {/* Quiet Bottom Utility Strip */}
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                {/* Quiet Borderless 3-Action Utility Strip */}
+                <div className="flex items-center justify-between px-1.5">
+                  <div className="flex items-center gap-4">
                     <button
                       type="button"
                       onClick={() => openStopwatchDrawer(effectiveDurationSec)}
-                      className={`pressable min-h-[32px] rounded-full px-3 text-xs font-medium transition-colors ${
-                        openTool === "stopwatch" || isWatchActive
-                          ? "bg-accent-soft text-accent"
-                          : "bg-surface-muted/80 text-muted"
+                      className={`pressable min-h-[34px] text-xs transition-colors ${
+                        isWatchActive
+                          ? "font-semibold text-warning-fg"
+                          : openTool === "stopwatch" || effectiveDurationSec > 0
+                            ? "font-semibold text-accent"
+                            : "font-medium text-muted hover:text-foreground"
                       }`}
                     >
-                      {isWatchActive
-                        ? `스톱워치 ${formatDuration(effectiveDurationSec)}`
+                      {!isWatchActive && effectiveDurationSec > 0
+                        ? `스톱워치 · ${formatDurationCompact(effectiveDurationSec)}`
                         : "스톱워치"}
                     </button>
 
@@ -1293,28 +1296,14 @@ export function TodayView() {
                           prev === "rest" ? null : "rest",
                         );
                       }}
-                      className={`pressable min-h-[32px] rounded-full px-3 text-xs font-medium transition-colors ${
+                      className={`pressable min-h-[34px] text-xs transition-colors ${
                         openTool === "rest" || autoRestEnabled
-                          ? "bg-accent-soft text-accent"
-                          : "bg-surface-muted/80 text-muted"
+                          ? "font-semibold text-accent"
+                          : "font-medium text-muted hover:text-foreground"
                       }`}
                     >
                       휴식{autoRestEnabled ? " · 자동" : ""}
                     </button>
-
-                    {activeMode === "set" &&
-                      setDraftNum === 0 &&
-                      lastNormalSet && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            commitSetReps(exercise, lastNormalSet.reps)
-                          }
-                          className="pressable min-h-[32px] rounded-full bg-surface px-3 text-xs font-semibold tabular-nums text-foreground shadow-[var(--shadow-soft)] ring-1 ring-hairline"
-                        >
-                          +{lastNormalSet.reps} 바로
-                        </button>
-                      )}
                   </div>
 
                   <button
@@ -1337,7 +1326,11 @@ export function TodayView() {
                         setSetDraftInput("");
                       }
                     }}
-                    className="min-h-[32px] shrink-0 px-1 text-xs font-medium text-muted transition-colors hover:text-foreground"
+                    className={`pressable min-h-[34px] shrink-0 text-xs transition-colors ${
+                      activeMode === "total"
+                        ? "font-semibold text-accent"
+                        : "font-medium text-muted hover:text-foreground"
+                    }`}
                   >
                     {activeMode === "set" ? "총합 입력" : "세트 입력"}
                   </button>
@@ -1378,52 +1371,47 @@ export function TodayView() {
               <div className="flex min-h-0 flex-1 flex-col">
                 <section
                   className={`flex flex-col items-center justify-center text-center transition-all duration-300 ${
-                    hasRuns ? "shrink-0 py-6 sm:py-8" : "flex-1 py-4"
+                    hasRuns ? "shrink-0 py-5 sm:py-6" : "flex-1 py-4"
                   }`}
                 >
-                  <div className="flex min-h-[22px] items-center justify-center gap-2">
-                    <h1 className="text-xs font-medium tracking-wide text-muted">
-                      달리기
-                    </h1>
-                    {runDelta.isNewDistanceBest && (
-                      <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
-                        최장 거리
-                      </span>
-                    )}
-                  </div>
+                  <h1 className="sr-only">달리기</h1>
 
                   <div
                     key={`${runDay.totalDistanceKm}`}
-                    className="animate-count-pop mt-1.5 flex items-baseline justify-center gap-1.5"
+                    className="animate-count-pop flex items-baseline justify-center gap-1"
                   >
-                    <span className="text-[76px] leading-none font-light tracking-[-0.045em] tabular-nums sm:text-[84px]">
+                    <span
+                      className={`text-[72px] leading-[0.95] font-semibold tracking-[-0.04em] tabular-nums transition-colors sm:text-[80px] ${
+                        runDay.totalDistanceKm > 0
+                          ? "text-foreground"
+                          : "text-foreground/22"
+                      }`}
+                    >
                       {runDay.totalDistanceKm}
                     </span>
-                    <span className="text-xl font-normal text-muted/80">
+                    <span className="text-[20px] font-medium text-muted/70">
                       km
                     </span>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                    <span
-                      className={`text-xs ${
-                        runPositive
-                          ? "rounded-full bg-accent-soft px-2.5 py-0.5 font-semibold text-accent"
-                          : "text-muted"
-                      }`}
-                    >
-                      {runDeltaLine}
-                    </span>
-                    {runDelta.paceDeltaSecKm !== null && (
-                      <span className="text-xs tabular-nums text-muted">
-                        {formatPaceDelta(runDelta.paceDeltaSecKm)}
-                      </span>
-                    )}
-                  </div>
+                  <p
+                    className={`mt-2.5 text-[13px] tracking-[-0.01em] tabular-nums ${
+                      runPositive || runDelta.isNewDistanceBest
+                        ? "font-semibold text-accent"
+                        : "font-medium text-muted"
+                    }`}
+                  >
+                    {runDelta.isNewDistanceBest && runDay.totalDistanceKm > 0
+                      ? `${runDeltaLine} · 최장 거리`
+                      : runDeltaLine}
+                    {runDelta.paceDeltaSecKm !== null
+                      ? ` · ${formatPaceDelta(runDelta.paceDeltaSecKm)}`
+                      : ""}
+                  </p>
 
                   {runDay.totalDurationSec > 0 &&
                     runDay.avgPaceSecKm !== null && (
-                      <p className="mt-2 text-xs tabular-nums text-muted">
+                      <p className="mt-1.5 text-xs tabular-nums text-muted">
                         {formatDuration(runDay.totalDurationSec)} · 평균{" "}
                         {formatPace(runDay.avgPaceSecKm)}
                       </p>
@@ -1434,49 +1422,52 @@ export function TodayView() {
                 {hasRuns && (
                   <section
                     aria-label="달리기 기록 목록"
-                    className="lap-fade-mask no-scrollbar min-h-0 flex-1 overflow-y-auto border-t border-hairline pb-5"
+                    className="lap-fade-mask no-scrollbar min-h-0 flex-1 overflow-y-auto border-t border-hairline pb-4"
                   >
                     <ul className="divide-y divide-hairline">
                       {runDay.runs.map((run, idx) => {
                         const active = editingRunId === run.id;
                         const runNumber = runDay.runs.length - idx;
+                        const clockTime = formatClockTime(run.createdAt);
                         return (
                           <li key={run.id} className="animate-lap-in">
                             <button
                               type="button"
                               onClick={() => startEditRun(run)}
-                              className={`flex min-h-[48px] w-full items-center justify-between gap-3 px-1 text-left transition-colors ${
+                              className={`flex min-h-[44px] w-full items-center gap-2 px-0.5 text-left transition-colors ${
                                 active
                                   ? "text-accent"
-                                  : "active:bg-surface-muted/50"
+                                  : "active:bg-surface-muted/40"
                               }`}
                             >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[13px] font-medium">
-                                    기록 {runNumber}
+                              <div className="flex min-w-0 items-baseline gap-2.5">
+                                <span className="w-[50px] shrink-0 text-[13px] font-medium tabular-nums">
+                                  기록 {runNumber}
+                                </span>
+                                {clockTime && (
+                                  <span className="shrink-0 text-[12px] tabular-nums text-muted/65">
+                                    {clockTime}
                                   </span>
-                                  {run.notes && (
-                                    <span className="truncate text-xs text-muted">
-                                      {run.notes}
-                                    </span>
-                                  )}
-                                </div>
+                                )}
+                                {run.notes && (
+                                  <span className="truncate text-[12px] text-muted/70">
+                                    {run.notes}
+                                  </span>
+                                )}
                               </div>
 
-                              <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
-                                <span className="text-xs text-muted">
-                                  {run.durationSec > 0
-                                    ? `${formatDuration(run.durationSec)}${
-                                        run.paceSecKm !== null
-                                          ? ` · ${formatPace(run.paceSecKm)}`
-                                          : ""
-                                      }`
-                                    : "시간 미입력"}
-                                </span>
-                                <span className="text-[15px] font-semibold">
+                              <div className="ml-auto flex shrink-0 items-baseline gap-2.5 tabular-nums">
+                                {run.durationSec > 0 && (
+                                  <span className="text-[12px] text-muted">
+                                    {formatDuration(run.durationSec)}
+                                    {run.paceSecKm !== null
+                                      ? ` · ${formatPace(run.paceSecKm)}`
+                                      : ""}
+                                  </span>
+                                )}
+                                <span className="text-[16px] font-semibold tracking-tight">
                                   {run.distanceKm}
-                                  <span className="ml-0.5 text-xs font-normal text-muted">
+                                  <span className="ml-0.5 text-[12px] font-normal text-muted">
                                     km
                                   </span>
                                 </span>
@@ -1491,15 +1482,15 @@ export function TodayView() {
               </div>
 
               {/* Bottom Running Thumb Dock */}
-              <div className="shrink-0 space-y-2.5 pt-2">
+              <div className="shrink-0 space-y-2 pt-2">
                 {openTool === "runTime" && (
-                  <section className="animate-sheet-in space-y-3 rounded-2xl bg-surface p-3.5 shadow-[var(--shadow-soft)] ring-1 ring-hairline">
+                  <section className="animate-sheet-in space-y-3 rounded-[22px] bg-surface p-3.5 ring-1 ring-border">
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-[11px] font-medium text-muted">
                           러닝 스톱워치
                         </p>
-                        <p className="text-2xl font-light tracking-tight tabular-nums">
+                        <p className="text-2xl font-semibold tracking-tight tabular-nums">
                           {formatDuration(runWatchSec)}
                         </p>
                       </div>
@@ -1532,7 +1523,7 @@ export function TodayView() {
                             <button
                               type="button"
                               onClick={handleApplyRunStopwatch}
-                              className="pressable min-h-[38px] rounded-full bg-surface-muted px-3 text-xs font-medium text-foreground"
+                              className="pressable min-h-[38px] rounded-full bg-surface-muted/80 px-3 text-xs font-medium text-foreground"
                             >
                               적용
                             </button>
@@ -1560,7 +1551,7 @@ export function TodayView() {
                         placeholder="분"
                         value={runMinInput}
                         onChange={(e) => setRunMinInput(e.target.value)}
-                        className="h-10 flex-1 rounded-xl bg-background text-center text-xs tabular-nums ring-1 ring-hairline focus:ring-accent focus:outline-none"
+                        className="h-10 flex-1 rounded-xl bg-background text-center text-xs font-medium tabular-nums ring-1 ring-border focus:ring-accent focus:outline-none"
                       />
                       <span className="text-sm text-muted">:</span>
                       <input
@@ -1571,7 +1562,7 @@ export function TodayView() {
                         placeholder="초"
                         value={runSecInput}
                         onChange={(e) => setRunSecInput(e.target.value)}
-                        className="h-10 flex-1 rounded-xl bg-background text-center text-xs tabular-nums ring-1 ring-hairline focus:ring-accent focus:outline-none"
+                        className="h-10 flex-1 rounded-xl bg-background text-center text-xs font-medium tabular-nums ring-1 ring-border focus:ring-accent focus:outline-none"
                       />
                       {previewPace !== null && (
                         <span className="shrink-0 text-xs font-semibold tabular-nums text-accent">
@@ -1590,67 +1581,72 @@ export function TodayView() {
                       placeholder="한 줄 메모 (선택)"
                       value={runNotesInput}
                       onChange={(e) => setRunNotesInput(e.target.value)}
-                      className="h-11 w-full rounded-2xl bg-surface px-4 text-xs shadow-[var(--shadow-soft)] ring-1 ring-hairline focus:ring-accent focus:outline-none"
+                      className="h-11 w-full rounded-2xl bg-surface px-4 text-xs ring-1 ring-border focus:ring-accent focus:outline-none"
                     />
                   </section>
                 )}
 
-                <form onSubmit={handleSubmitRun} className="space-y-2.5">
+                <form onSubmit={handleSubmitRun} className="space-y-2">
                   {runFormError && (
                     <p className="text-center text-xs text-warning-fg">
                       {runFormError}
                     </p>
                   )}
 
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-12 flex-1 items-center gap-2 rounded-2xl bg-surface px-3.5 shadow-[var(--shadow-soft)] ring-1 ring-hairline focus-within:ring-accent">
-                      <span className="shrink-0 text-xs text-muted">거리</span>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="0.01"
-                        min="0.1"
-                        max="100"
-                        placeholder="0.0"
-                        aria-label="달리기 거리 (km)"
-                        value={runDistanceInput}
-                        onChange={(e) => setRunDistanceInput(e.target.value)}
-                        className="w-full bg-transparent text-center text-xl font-medium tabular-nums focus:outline-none"
-                      />
-                      <span className="shrink-0 text-xs text-muted">km</span>
+                  {/* Unified Running Composer Dock */}
+                  <div className="space-y-2 rounded-[24px] bg-surface p-2.5 ring-1 ring-border">
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex h-11 flex-1 items-center gap-1.5 px-2.5">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="0.01"
+                          min="0.1"
+                          max="100"
+                          placeholder="0.0"
+                          aria-label="달리기 거리 (km)"
+                          value={runDistanceInput}
+                          onChange={(e) => setRunDistanceInput(e.target.value)}
+                          className="w-full bg-transparent text-center text-[22px] font-semibold tabular-nums placeholder:text-muted/35 focus:outline-none"
+                        />
+                        <span className="shrink-0 text-xs font-medium text-muted">
+                          km
+                        </span>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={!Number.isFinite(previewKm) || previewKm <= 0}
+                        className="pressable h-11 min-w-[88px] shrink-0 rounded-[16px] bg-accent px-4 text-[14px] font-semibold tracking-tight text-accent-foreground disabled:bg-surface-muted disabled:text-muted"
+                      >
+                        {editingRunId ? "수정" : "기록"}
+                      </button>
                     </div>
 
-                    <button
-                      type="submit"
-                      disabled={!Number.isFinite(previewKm) || previewKm <= 0}
-                      className="pressable h-12 shrink-0 rounded-2xl bg-accent px-5 text-sm font-semibold text-accent-foreground shadow-[var(--shadow-soft)] disabled:bg-surface-muted disabled:text-muted disabled:shadow-none"
-                    >
-                      {editingRunId ? "수정" : "기록"}
-                    </button>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {ACTIVITY_META.run.quickDistancesKm.map((km) => (
+                        <button
+                          key={km}
+                          type="button"
+                          onClick={() => {
+                            hapticTap(6);
+                            setRunDistanceInput(String(km));
+                          }}
+                          className={`pressable min-h-[44px] rounded-[14px] text-[14px] font-semibold tabular-nums transition-colors ${
+                            Number(runDistanceInput) === km
+                              ? "bg-accent-soft text-accent"
+                              : "bg-surface-muted/75 text-foreground"
+                          }`}
+                        >
+                          {km}km
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2">
-                    {ACTIVITY_META.run.quickDistancesKm.map((km) => (
-                      <button
-                        key={km}
-                        type="button"
-                        onClick={() => {
-                          hapticTap(6);
-                          setRunDistanceInput(String(km));
-                        }}
-                        className={`pressable min-h-[46px] rounded-2xl text-[14px] font-medium tabular-nums shadow-[var(--shadow-soft)] ring-1 transition-colors ${
-                          Number(runDistanceInput) === km
-                            ? "bg-accent-soft text-accent ring-transparent"
-                            : "bg-surface text-foreground ring-hairline"
-                        }`}
-                      >
-                        {km}km
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Quiet Borderless Utility Strip */}
+                  <div className="flex items-center justify-between px-1.5">
+                    <div className="flex items-center gap-4">
                       <button
                         type="button"
                         onClick={() => {
@@ -1659,19 +1655,19 @@ export function TodayView() {
                             prev === "runTime" ? null : "runTime",
                           );
                         }}
-                        className={`pressable min-h-[32px] rounded-full px-3 text-xs font-medium transition-colors ${
-                          openTool === "runTime" ||
-                          runWatchRunning ||
-                          previewSec > 0
-                            ? "bg-accent-soft text-accent"
-                            : "bg-surface-muted/80 text-muted"
+                        className={`pressable min-h-[34px] text-xs transition-colors ${
+                          runWatchRunning
+                            ? "font-semibold text-warning-fg"
+                            : openTool === "runTime" || previewSec > 0
+                              ? "font-semibold text-accent"
+                              : "font-medium text-muted hover:text-foreground"
                         }`}
                       >
                         {runWatchRunning
-                          ? `스톱워치 ${formatDuration(runWatchSec)}`
+                          ? `스톱워치 · ${formatDuration(runWatchSec)}`
                           : previewSec > 0
-                            ? `시간 ${formatDuration(previewSec)}`
-                            : "+ 시간 · 스톱워치"}
+                            ? `시간 · ${formatDuration(previewSec)}`
+                            : "시간 · 스톱워치"}
                       </button>
 
                       <button
@@ -1682,19 +1678,19 @@ export function TodayView() {
                             prev === "runMemo" ? null : "runMemo",
                           );
                         }}
-                        className={`pressable min-h-[32px] rounded-full px-3 text-xs font-medium transition-colors ${
+                        className={`pressable min-h-[34px] text-xs transition-colors ${
                           openTool === "runMemo" ||
                           runNotesInput.trim().length > 0
-                            ? "bg-accent-soft text-accent"
-                            : "bg-surface-muted/80 text-muted"
+                            ? "font-semibold text-accent"
+                            : "font-medium text-muted hover:text-foreground"
                         }`}
                       >
-                        + 메모
+                        메모
                       </button>
                     </div>
 
                     {editingRunId && (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-3">
                         <button
                           type="button"
                           onClick={() => {
@@ -1703,7 +1699,7 @@ export function TodayView() {
                             resetRunForm();
                             setOpenTool(null);
                           }}
-                          className="pressable min-h-[32px] rounded-full bg-warning-bg px-3 text-xs font-medium text-warning-fg"
+                          className="pressable min-h-[34px] text-xs font-semibold text-warning-fg"
                         >
                           삭제
                         </button>
@@ -1713,7 +1709,7 @@ export function TodayView() {
                             resetRunForm();
                             setOpenTool(null);
                           }}
-                          className="min-h-[32px] text-xs font-medium text-muted"
+                          className="min-h-[34px] text-xs font-medium text-muted"
                         >
                           취소
                         </button>

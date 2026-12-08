@@ -1,10 +1,10 @@
 # Current Status & Next Steps
 
 - **Last Updated**: 2026-12-08
-- **Current Version**: **`v0.5.2` (Offline-First Pending Sync Queue & Auth Hardening)**
+- **Current Version**: **`v0.6.0` (Per-Set Timestamps, Unified Composer Dock & High-Emphasis Visual Hierarchy)**
 - **Production URL**: **https://cadence-coral-eta.vercel.app** (`main` push → Vercel `icn1` Seoul auto-deploy)
 - **Repository**: **https://github.com/donghoon-dev/cadence**
-- **Current Phase**: **`v0.5.2` Ready / Deployed** — Hardened auth session stability and cloud sync to make silent data loss impossible across backgrounded mobile PWAs, expired sessions, and flaky networks: persistent coalescing pending-sync queue (`cadence:pending-sync:v1`), flush-before-hydrate + deterministic cloud-merge overlay, serialized Server Action queue (preventing concurrent Supabase refresh-token rotation races), non-redirecting Server Action proxy pass-through, foreground `visibilitychange`/`online` sync, and a live sync/re-auth status banner.
+- **Current Phase**: **`v0.6.0` Verified Locally (Pending Push Approval)** — Preserved and surfaced per-set & per-run `HH:mm` clock timestamps in the Stopwatch Lap list without any DB migration, and executed a full UI/UX declutter pass: unified sculptural composer dock with flat tonal keys, promoted 1-tap repeat into the primary CTA, removed duplicate hero/utility pills, sharpened `#156346`/`#4ec492` accent contrast and semibold hero numerals, and replaced repetitive `/history` `열기` pills with full-row chevron links.
 
 ---
 
@@ -42,6 +42,10 @@
 - [x] **Pending Sync Queue & Safe Merge (`src/lib/sync-queue.ts`, `src/lib/sync-queue.test.ts`)**: Persistent coalescing queue (`cadence:pending-sync:v1`) with monotonic revisions, account-ownership check, and `mergeCloudWithPendingOps` safety overlay so cloud hydration can never wipe local unsynced workouts on re-login.
 - [x] **Serialized Writes & Proxy/Action Hardening (`src/lib/supabase/proxy.ts`, `src/server/workout-actions.ts`, `src/lib/workout-store.ts`)**: Single serialized Server Action chain preventing concurrent refresh-token rotation races and `delete → insert` overlaps; `Next-Action` / non-GET requests pass through `proxy.ts` without 307 redirects; explicit `CloudActionResult` + DB error checking + idempotent running-log upserts + session-first strength upserts.
 - [x] **PWA Foreground Sync & Visible Status (`src/components/cloud-sync-bridge.tsx`, `src/components/history/history-view.tsx`)**: Added `visibilitychange` / `online` re-sync hooks, a floating status banner when re-login or retry sync is needed, and a pre-signout unsynced-data guard.
+
+### `v0.6.0` — Per-Set Timestamps, Unified Composer Dock & Visual Hierarchy Pass (2026-12-08)
+- [x] **Per-Set & Per-Run Timestamps (`createdAt`)**: Added optional `createdAt` to `WorkoutSet` & `RunningLog`, stamped & preserved original timestamps across local edits and Supabase `workout_sets.created_at` / `running_logs.created_at` (zero DB migration), and added `formatClockTime()` (`HH:mm`) displayed cleanly in aligned Stopwatch Lap columns.
+- [x] **Decluttered `/today` & `/history` Visual Hierarchy**: Consolidated bottom dock into one sculptural surface with flat tonal quick-add keys, promoted 1-tap previous-set repeat into the primary CTA (`+{N} 기록`), removed duplicate hero/stopwatch pills and 6 repetitive `/history` `열기` pills, upgraded botanical emerald accent contrast (`#156346` light / `#4ec492` dark), and strengthened semibold hero/KPI typography & chart bar contrast (`cadence-shell-v7`).
 
 ---
 

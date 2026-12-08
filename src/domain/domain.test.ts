@@ -12,6 +12,7 @@ import {
   computeWeeklyComparison,
   exportDailySummariesCsv,
   exportSummaryMarkdown,
+  formatClockTime,
   formatDuration,
   formatDurationCompact,
   formatPace,
@@ -329,5 +330,13 @@ describe("cumulative strength & running delta engine", () => {
 
     const csv = exportDailySummariesCsv([], [], runsWithUntimed);
     expect(csv).toContain("2026-12-03,달리기,,1,7.5,,,,");
+  });
+
+  it("formats recorded ISO timestamps as 24-hour HH:mm and ignores invalid values", () => {
+    const localDt = new Date(2026, 11, 8, 19, 5, 0);
+    expect(formatClockTime(localDt.toISOString())).toBe("19:05");
+    expect(formatClockTime(null)).toBeNull();
+    expect(formatClockTime(undefined)).toBeNull();
+    expect(formatClockTime("not-a-date")).toBeNull();
   });
 });

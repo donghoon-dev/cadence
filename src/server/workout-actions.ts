@@ -143,6 +143,7 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
         setNo: Number(row.set_no),
         reps,
         entryKind: row.variation === "total" ? "total" : "set",
+        createdAt: row.created_at ? String(row.created_at) : null,
       },
     ];
   });
@@ -184,6 +185,7 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
         durationSec: sec,
         paceSecKm,
         notes: row.notes ? String(row.notes) : null,
+        createdAt: row.created_at ? String(row.created_at) : null,
       },
     ];
   });
@@ -299,6 +301,7 @@ export async function replaceExerciseSetsForDateCloudAction(params: {
       reps: s.reps,
       hold_sec: null,
       form_issue: false,
+      ...(s.createdAt ? { created_at: s.createdAt } : {}),
     })),
   );
   if (insertErr) {
@@ -407,6 +410,7 @@ export async function upsertRunningLogCloudAction(
     pace_sec_km: paceSecKm,
     is_pr: false,
     notes: log.notes,
+    ...(log.createdAt ? { created_at: log.createdAt } : {}),
   };
 
   const { error } = isValidUuid(log.id)

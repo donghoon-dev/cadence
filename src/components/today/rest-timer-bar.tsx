@@ -88,7 +88,7 @@ export function RestTimerBar({
         <div className="flex min-w-0 items-center gap-2.5">
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${
-              isDone ? "bg-accent" : "animate-pulse bg-background/70"
+              isDone ? "bg-[#4ec492]" : "animate-pulse bg-background/70"
             }`}
           />
           <span className="truncate text-xs opacity-75">
