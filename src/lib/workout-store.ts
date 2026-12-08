@@ -15,20 +15,52 @@ import {
   workoutSessionSchema,
   workoutSetSchema,
 } from "@/domain";
+import { hasSupabaseEnv } from "@/lib/supabase/env";
 import {
+  EMPTY_PENDING_QUEUE,
+  type PendingSyncOp,
+  type PendingSyncQueueState,
+  type WorkoutDataSnapshot,
+  ackPendingOp,
+  canSyncQueueForUser,
+  enqueuePendingOp,
+  makeDurationOpKey,
+  makeRunOpKey,
+  makeSetsOpKey,
+  mergeCloudWithPendingOps,
+  parsePendingQueue,
+} from "@/lib/sync-queue";
+import {
+  type CloudActionResult,
   deleteRunningLogCloudAction,
-  insertRunningLogCloudAction,
+  loadAndBootstrapCloudDataAction,
   replaceExerciseSetsForDateCloudAction,
-  updateRunningLogCloudAction,
   upsertExerciseDurationCloudAction,
+  upsertRunningLogCloudAction,
 } from "@/server/workout-actions";
 
 const STORAGE_KEY = "cadence:store:v3";
 const LEGACY_V2_KEY = "cadence:store:v2";
+export const PENDING_QUEUE_STORAGE_KEY = "cadence:pending-sync:v1";
+
+export type CloudSyncStatus =
+  | "idle"
+  | "syncing"
+  | "synced"
+  | "auth_required"
+  | "error";
+
+export interface CloudSyncState {
+  status: CloudSyncStatus;
+  pendingCount: number;
+  lastError: string | null;
+  lastSyncedAt: string | null;
+}
 
 export interface CloudAccountStatus {
   configured: boolean;
   signedIn: boolean;
+  userId: string | null;
   email: string | null;
   hydrated: boolean;
 }
@@ -39,13 +71,22 @@ export interface CadenceStoreSnapshot {
   durations: ExerciseDuration[];
   runningLogs: RunningLog[];
   account: CloudAccountStatus;
+  sync: CloudSyncState;
 }
 
 const DEFAULT_ACCOUNT: CloudAccountStatus = {
   configured: false,
   signedIn: false,
+  userId: null,
   email: null,
   hydrated: false,
+};
+
+const DEFAULT_SYNC: CloudSyncState = {
+  status: "idle",
+  pendingCount: 0,
+  lastError: null,
+  lastSyncedAt: null,
 };
 
 const DEFAULT_SNAPSHOT: CadenceStoreSnapshot = {
@@ -54,10 +95,23 @@ const DEFAULT_SNAPSHOT: CadenceStoreSnapshot = {
   durations: [],
   runningLogs: [],
   account: DEFAULT_ACCOUNT,
+  sync: DEFAULT_SYNC,
 };
 
 let memorySnapshot: CadenceStoreSnapshot | null = null;
+let memoryPendingQueue: PendingSyncQueueState | null = null;
 const listeners = new Set<() => void>();
+
+// Single serialized promise chain ensures at most one Server Action runs at a
+// time, preventing concurrent Supabase refresh-token rotation races and
+// interleaved delete->insert mutations.
+let syncChain: Promise<void> = Promise.resolve();
+
+function emitChange(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
 
 function makeId(): string {
   if (
@@ -73,7 +127,45 @@ function makeId(): string {
   });
 }
 
-function parseStoredSnapshot(raw: string): CadenceStoreSnapshot | null {
+function readPendingQueue(): PendingSyncQueueState {
+  if (typeof window === "undefined") {
+    return EMPTY_PENDING_QUEUE;
+  }
+  if (memoryPendingQueue) {
+    return memoryPendingQueue;
+  }
+  try {
+    const raw = window.localStorage.getItem(PENDING_QUEUE_STORAGE_KEY);
+    if (raw) {
+      memoryPendingQueue = parsePendingQueue(raw);
+      return memoryPendingQueue;
+    }
+  } catch {
+    // Ignore storage read errors.
+  }
+  memoryPendingQueue = EMPTY_PENDING_QUEUE;
+  return memoryPendingQueue;
+}
+
+function writePendingQueue(next: PendingSyncQueueState): void {
+  memoryPendingQueue = next;
+  if (typeof window !== "undefined") {
+    try {
+      if (next.ops.length === 0) {
+        window.localStorage.removeItem(PENDING_QUEUE_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(
+          PENDING_QUEUE_STORAGE_KEY,
+          JSON.stringify(next),
+        );
+      }
+    } catch {
+      // Ignore quota errors.
+    }
+  }
+}
+
+function parseStoredSnapshot(raw: string): WorkoutDataSnapshot | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const rawSessions = Array.isArray(parsed.sessions) ? parsed.sessions : [];
@@ -140,7 +232,6 @@ function parseStoredSnapshot(raw: string): CadenceStoreSnapshot | null {
       sets,
       durations,
       runningLogs,
-      account: DEFAULT_ACCOUNT,
     };
   } catch {
     return null;
@@ -155,12 +246,22 @@ function readSnapshot(): CadenceStoreSnapshot {
     return memorySnapshot;
   }
 
+  const queue = readPendingQueue();
+  const baseSync: CloudSyncState = {
+    ...DEFAULT_SYNC,
+    pendingCount: queue.ops.length,
+  };
+
   try {
     const v3Raw = window.localStorage.getItem(STORAGE_KEY);
     if (v3Raw) {
       const parsed = parseStoredSnapshot(v3Raw);
       if (parsed) {
-        memorySnapshot = parsed;
+        memorySnapshot = {
+          ...parsed,
+          account: DEFAULT_ACCOUNT,
+          sync: baseSync,
+        };
         return memorySnapshot;
       }
     }
@@ -169,7 +270,11 @@ function readSnapshot(): CadenceStoreSnapshot {
     if (v2Raw) {
       const migrated = parseStoredSnapshot(v2Raw);
       if (migrated) {
-        memorySnapshot = migrated;
+        memorySnapshot = {
+          ...migrated,
+          account: DEFAULT_ACCOUNT,
+          sync: baseSync,
+        };
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
         return memorySnapshot;
       }
@@ -178,7 +283,10 @@ function readSnapshot(): CadenceStoreSnapshot {
     // Ignore storage read errors.
   }
 
-  memorySnapshot = DEFAULT_SNAPSHOT;
+  memorySnapshot = {
+    ...DEFAULT_SNAPSHOT,
+    sync: baseSync,
+  };
   return memorySnapshot;
 }
 
@@ -186,16 +294,31 @@ function writeSnapshot(next: CadenceStoreSnapshot): void {
   memorySnapshot = next;
   if (typeof window !== "undefined") {
     try {
-      const { account: _account, ...persisted } = next;
-      void _account;
+      const persisted: WorkoutDataSnapshot = {
+        sessions: next.sessions,
+        sets: next.sets,
+        durations: next.durations,
+        runningLogs: next.runningLogs,
+      };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
     } catch {
       // Ignore quota errors.
     }
   }
-  for (const listener of listeners) {
-    listener();
-  }
+  emitChange();
+}
+
+function updateMeta(patch: {
+  account?: CloudAccountStatus;
+  sync?: Partial<CloudSyncState>;
+}): void {
+  const current = readSnapshot();
+  memorySnapshot = {
+    ...current,
+    account: patch.account ?? current.account,
+    sync: patch.sync ? { ...current.sync, ...patch.sync } : current.sync,
+  };
+  emitChange();
 }
 
 function subscribe(listener: () => void): () => void {
@@ -213,46 +336,426 @@ export function useCadenceStore(): CadenceStoreSnapshot {
   );
 }
 
-export function hydrateCadenceStore(cloud: {
-  sessions: WorkoutSession[];
-  sets: WorkoutSet[];
-  durations: ExerciseDuration[];
-  runningLogs: RunningLog[];
-}): void {
+/**
+ * Safely hydrates the local store with a cloud snapshot while overlaying any
+ * remaining unsynced pending local operations so local edits are never lost.
+ */
+export function hydrateCadenceStore(cloud: WorkoutDataSnapshot): void {
   const current = readSnapshot();
+  const queue = readPendingQueue();
+  const merged = mergeCloudWithPendingOps(cloud, queue.ops);
+
   writeSnapshot({
-    sessions: cloud.sessions,
-    sets: cloud.sets,
-    durations: cloud.durations,
-    runningLogs: cloud.runningLogs,
+    sessions: merged.sessions,
+    sets: merged.sets,
+    durations: merged.durations,
+    runningLogs: merged.runningLogs,
     account: current.account,
+    sync: {
+      ...current.sync,
+      pendingCount: queue.ops.length,
+    },
   });
 }
 
 export function setCloudAccountStatus(status: CloudAccountStatus): void {
+  updateMeta({ account: status });
+}
+
+export function hasPendingSyncOrAuthIssue(): boolean {
   const current = readSnapshot();
-  memorySnapshot = {
-    ...current,
-    account: status,
-  };
-  for (const listener of listeners) {
-    listener();
-  }
+  return (
+    readPendingQueue().ops.length > 0 ||
+    current.sync.status === "auth_required" ||
+    current.sync.status === "error"
+  );
 }
 
 export function clearLocalStoreCache(): void {
   memorySnapshot = DEFAULT_SNAPSHOT;
+  memoryPendingQueue = EMPTY_PENDING_QUEUE;
   if (typeof window !== "undefined") {
     try {
       window.localStorage.removeItem(STORAGE_KEY);
       window.localStorage.removeItem(LEGACY_V2_KEY);
       window.localStorage.removeItem("cadence:store:v1");
+      window.localStorage.removeItem(PENDING_QUEUE_STORAGE_KEY);
     } catch {
       // Ignore storage errors.
     }
   }
-  for (const listener of listeners) {
-    listener();
+  emitChange();
+}
+
+async function executePendingOp(op: PendingSyncOp): Promise<CloudActionResult> {
+  try {
+    if (op.kind === "sets_replace") {
+      return await replaceExerciseSetsForDateCloudAction({
+        session: op.session,
+        date: op.date,
+        exercise: op.exercise,
+        sets: op.sets,
+        hasRemainingStrengthSetsOnDate: op.hasRemainingStrengthSetsOnDate,
+      });
+    }
+    if (op.kind === "duration_upsert") {
+      return await upsertExerciseDurationCloudAction(
+        op.date,
+        op.exercise,
+        op.durationSec,
+      );
+    }
+    if (op.kind === "run_upsert") {
+      return await upsertRunningLogCloudAction(op.session, op.log);
+    }
+    return await deleteRunningLogCloudAction(
+      op.id,
+      op.cleanupRunSessionsOnDate,
+    );
+  } catch (err) {
+    return {
+      ok: false,
+      reason: "error",
+      message:
+        err instanceof Error
+          ? err.message
+          : "네트워크 오류로 클라우드 저장이 보류됐어요.",
+    };
+  }
+}
+
+async function flushPendingQueueInternal(): Promise<{
+  flushedAny: boolean;
+  stoppedReason: "done" | "unconfigured" | "unauthenticated" | "error";
+  errorMessage?: string;
+}> {
+  let flushedAny = false;
+
+  while (true) {
+    const queue = readPendingQueue();
+    if (queue.ops.length === 0) {
+      return { flushedAny, stoppedReason: "done" };
+    }
+
+    const nextOp = [...queue.ops].sort((a, b) => a.revision - b.revision)[0];
+    if (!nextOp) {
+      return { flushedAny, stoppedReason: "done" };
+    }
+
+    updateMeta({
+      sync: {
+        status: "syncing",
+        pendingCount: queue.ops.length,
+        lastError: null,
+      },
+    });
+
+    const result = await executePendingOp(nextOp);
+
+    if (result.ok) {
+      const latestQueue = readPendingQueue();
+      const acked = ackPendingOp(latestQueue, nextOp.key, nextOp.revision);
+      writePendingQueue(acked);
+      flushedAny = true;
+      updateMeta({
+        sync: {
+          pendingCount: acked.ops.length,
+          lastError: null,
+        },
+      });
+      continue;
+    }
+
+    if (result.reason === "unconfigured") {
+      writePendingQueue(EMPTY_PENDING_QUEUE);
+      updateMeta({
+        account: {
+          configured: false,
+          signedIn: false,
+          userId: null,
+          email: null,
+          hydrated: true,
+        },
+        sync: {
+          status: "idle",
+          pendingCount: 0,
+          lastError: null,
+        },
+      });
+      return { flushedAny, stoppedReason: "unconfigured" };
+    }
+
+    if (result.reason === "unauthenticated") {
+      const current = readSnapshot();
+      updateMeta({
+        account: {
+          ...current.account,
+          configured: true,
+          signedIn: false,
+          hydrated: true,
+        },
+        sync: {
+          status: "auth_required",
+          pendingCount: readPendingQueue().ops.length,
+          lastError: null,
+        },
+      });
+      return { flushedAny, stoppedReason: "unauthenticated" };
+    }
+
+    updateMeta({
+      sync: {
+        status: "error",
+        pendingCount: readPendingQueue().ops.length,
+        lastError:
+          result.message ?? "클라우드 연결이 잠시 불안정해 기기에 보관 중이에요.",
+      },
+    });
+    return {
+      flushedAny,
+      stoppedReason: "error",
+      errorMessage: result.message,
+    };
+  }
+}
+
+function enqueueSerialized<T>(task: () => Promise<T>): Promise<T> {
+  const next = syncChain.then(task, task);
+  syncChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+/**
+ * Flushes any queued local mutations to Supabase sequentially.
+ */
+export function flushPendingSyncOps(): Promise<void> {
+  if (typeof window === "undefined" || !hasSupabaseEnv()) {
+    return Promise.resolve();
+  }
+
+  return enqueueSerialized(async () => {
+    const queue = readPendingQueue();
+    if (queue.ops.length === 0) return;
+
+    const { stoppedReason } = await flushPendingQueueInternal();
+    if (stoppedReason === "done") {
+      updateMeta({
+        sync: {
+          status: "synced",
+          pendingCount: 0,
+          lastError: null,
+          lastSyncedAt: new Date().toISOString(),
+        },
+      });
+    }
+  });
+}
+
+/**
+ * Full serialized cloud synchronization:
+ * 1. Verifies authentication and fetches cloud data.
+ * 2. If signed in and unsynced local operations exist for the same account,
+ *    flushes them to Supabase FIRST before hydrating so re-login never wipes
+ *    local workouts logged while offline or after session expiry.
+ * 3. Always overlays any remaining pending operations on top of the cloud
+ *    snapshot as a final safety guarantee.
+ */
+export function syncWithCloud(): Promise<{
+  signedIn: boolean;
+  pendingCount: number;
+}> {
+  if (typeof window === "undefined") {
+    return Promise.resolve({ signedIn: false, pendingCount: 0 });
+  }
+
+  return enqueueSerialized(async () => {
+    const existingQueue = readPendingQueue();
+    if (existingQueue.ops.length > 0) {
+      updateMeta({
+        sync: {
+          status: "syncing",
+          pendingCount: existingQueue.ops.length,
+          lastError: null,
+        },
+      });
+    }
+
+    let initialRes;
+    try {
+      initialRes = await loadAndBootstrapCloudDataAction();
+    } catch {
+      const current = readSnapshot();
+      const pendingCount = readPendingQueue().ops.length;
+      updateMeta({
+        account: {
+          ...current.account,
+          configured: hasSupabaseEnv(),
+          hydrated: true,
+        },
+        sync: {
+          status: pendingCount > 0 ? "error" : current.sync.status,
+          pendingCount,
+          lastError:
+            pendingCount > 0
+              ? "오프라인 상태예요. 연결되면 기기에 보관된 기록을 자동으로 올릴게요."
+              : null,
+        },
+      });
+      return {
+        signedIn: readSnapshot().account.signedIn,
+        pendingCount,
+      };
+    }
+
+    if (!initialRes.configured) {
+      writePendingQueue(EMPTY_PENDING_QUEUE);
+      updateMeta({
+        account: {
+          configured: false,
+          signedIn: false,
+          userId: null,
+          email: null,
+          hydrated: true,
+        },
+        sync: {
+          status: "idle",
+          pendingCount: 0,
+          lastError: null,
+        },
+      });
+      return { signedIn: false, pendingCount: 0 };
+    }
+
+    if (!initialRes.signedIn || !initialRes.userId) {
+      const pendingCount = readPendingQueue().ops.length;
+      updateMeta({
+        account: {
+          configured: true,
+          signedIn: false,
+          userId: null,
+          email: null,
+          hydrated: true,
+        },
+        sync: {
+          status: "auth_required",
+          pendingCount,
+          lastError: null,
+        },
+      });
+      return { signedIn: false, pendingCount };
+    }
+
+    const signedInAccount: CloudAccountStatus = {
+      configured: true,
+      signedIn: true,
+      userId: initialRes.userId,
+      email: initialRes.email,
+      hydrated: true,
+    };
+    updateMeta({ account: signedInAccount });
+
+    // Check pending queue ownership before flushing to prevent cross-account bleed
+    let queue = readPendingQueue();
+    if (queue.ops.length > 0 && !canSyncQueueForUser(queue, initialRes.userId)) {
+      writePendingQueue(EMPTY_PENDING_QUEUE);
+      queue = EMPTY_PENDING_QUEUE;
+    }
+
+    let cloudSnapshot = initialRes.snapshot;
+    let readError = initialRes.error ?? null;
+
+    if (queue.ops.length > 0) {
+      // Tag unowned offline edits to this signed-in user before flushing
+      if (queue.ownerId === null) {
+        queue = { ...queue, ownerId: initialRes.userId };
+        writePendingQueue(queue);
+      }
+
+      const flushRes = await flushPendingQueueInternal();
+      if (flushRes.stoppedReason === "unauthenticated") {
+        return {
+          signedIn: false,
+          pendingCount: readPendingQueue().ops.length,
+        };
+      }
+
+      if (flushRes.flushedAny) {
+        try {
+          const refreshed = await loadAndBootstrapCloudDataAction();
+          if (refreshed.signedIn && refreshed.snapshot && !refreshed.error) {
+            cloudSnapshot = refreshed.snapshot;
+            readError = null;
+          }
+        } catch {
+          // Keep initial snapshot + mergeCloudWithPendingOps safety overlay below.
+        }
+      }
+    }
+
+    const remainingQueue = readPendingQueue();
+
+    if (cloudSnapshot && !readError) {
+      hydrateCadenceStore(cloudSnapshot);
+    }
+
+    if (remainingQueue.ops.length > 0) {
+      const current = readSnapshot();
+      updateMeta({
+        sync: {
+          status:
+            current.sync.status === "auth_required" ? "auth_required" : "error",
+          pendingCount: remainingQueue.ops.length,
+        },
+      });
+    } else if (readError) {
+      updateMeta({
+        sync: {
+          status: "error",
+          pendingCount: 0,
+          lastError: readError,
+        },
+      });
+    } else {
+      updateMeta({
+        sync: {
+          status: "synced",
+          pendingCount: 0,
+          lastError: null,
+          lastSyncedAt: new Date().toISOString(),
+        },
+      });
+    }
+
+    return {
+      signedIn: readSnapshot().account.signedIn,
+      pendingCount: remainingQueue.ops.length,
+    };
+  });
+}
+
+function recordPendingOpAndScheduleFlush(
+  input: Parameters<typeof enqueuePendingOp>[1],
+): void {
+  if (!hasSupabaseEnv()) return;
+
+  const current = readSnapshot();
+  const nextQueue = enqueuePendingOp(
+    readPendingQueue(),
+    input,
+    current.account.userId,
+  );
+  writePendingQueue(nextQueue);
+  updateMeta({
+    sync: {
+      pendingCount: nextQueue.ops.length,
+    },
+  });
+
+  if (current.sync.status !== "auth_required") {
+    void flushPendingSyncOps();
   }
 }
 
@@ -334,15 +837,15 @@ function commitExerciseSetsForDate(
     sets: nextSets,
   });
 
-  if (current.account.signedIn) {
-    void replaceExerciseSetsForDateCloudAction({
-      session,
-      date,
-      exercise,
-      sets: renumbered,
-      hasRemainingStrengthSetsOnDate: hasRemainingOnDate,
-    });
-  }
+  recordPendingOpAndScheduleFlush({
+    kind: "sets_replace",
+    key: makeSetsOpKey(date, exercise),
+    session,
+    date,
+    exercise,
+    sets: renumbered,
+    hasRemainingStrengthSetsOnDate: hasRemainingOnDate,
+  });
 }
 
 export function appendStrengthSet(
@@ -468,9 +971,13 @@ export function saveExerciseDuration(
     durations: nextDurations,
   });
 
-  if (current.account.signedIn) {
-    void upsertExerciseDurationCloudAction(date, exercise, clamped);
-  }
+  recordPendingOpAndScheduleFlush({
+    kind: "duration_upsert",
+    key: makeDurationOpKey(date, exercise),
+    date,
+    exercise,
+    durationSec: clamped,
+  });
 }
 
 export function clearStrengthExerciseForDate(
@@ -535,9 +1042,12 @@ export function addRunningLogEntry(input: {
     runningLogs: [log, ...current.runningLogs],
   });
 
-  if (current.account.signedIn) {
-    void insertRunningLogCloudAction(session, log);
-  }
+  recordPendingOpAndScheduleFlush({
+    kind: "run_upsert",
+    key: makeRunOpKey(log.id),
+    session,
+    log,
+  });
 
   return log;
 }
@@ -566,8 +1076,21 @@ export function updateRunningLogEntry(input: {
   const target = current.runningLogs.find((r) => r.id === input.id);
   if (!target) return false;
 
+  const existingRunSession = current.sessions.find(
+    (s) => s.date === input.date && s.sessionType === "easy_run",
+  );
+  const session: WorkoutSession = existingRunSession ?? {
+    id: target.sessionId ?? makeId(),
+    date: input.date,
+    sessionType: "easy_run",
+    status: "completed",
+    notes: null,
+    completedAt: new Date().toISOString(),
+  };
+
   const updated: RunningLog = {
     ...target,
+    sessionId: session.id,
     date: input.date,
     distanceKm,
     durationSec,
@@ -576,16 +1099,24 @@ export function updateRunningLogEntry(input: {
     notes: input.notes?.trim() ? input.notes.trim() : null,
   };
 
+  const nextSessions = existingRunSession
+    ? current.sessions
+    : [session, ...current.sessions];
+
   writeSnapshot({
     ...current,
+    sessions: nextSessions,
     runningLogs: current.runningLogs.map((r) =>
       r.id === input.id ? updated : r,
     ),
   });
 
-  if (current.account.signedIn) {
-    void updateRunningLogCloudAction(updated);
-  }
+  recordPendingOpAndScheduleFlush({
+    kind: "run_upsert",
+    key: makeRunOpKey(updated.id),
+    session,
+    log: updated,
+  });
   return true;
 }
 
@@ -615,10 +1146,11 @@ export function deleteRunningLogEntry(id: string): void {
     runningLogs: nextRuns,
   });
 
-  if (current.account.signedIn) {
-    void deleteRunningLogCloudAction(
-      id,
-      stillHasRunOnDate ? null : target.date,
-    );
-  }
+  recordPendingOpAndScheduleFlush({
+    kind: "run_delete",
+    key: makeRunOpKey(id),
+    id,
+    date: target.date,
+    cleanupRunSessionsOnDate: stillHasRunOnDate ? null : target.date,
+  });
 }

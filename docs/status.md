@@ -1,10 +1,10 @@
 # Current Status & Next Steps
 
-- **Last Updated**: 2026-12-03
-- **Current Version**: **`v0.5.1` (Apple-Grade Hero, Stopwatch Lap List & Micro-Interactions)**
+- **Last Updated**: 2026-12-08
+- **Current Version**: **`v0.5.2` (Offline-First Pending Sync Queue & Auth Hardening)**
 - **Production URL**: **https://cadence-coral-eta.vercel.app** (`main` push → Vercel `icn1` Seoul auto-deploy)
 - **Repository**: **https://github.com/donghoon-dev/cadence**
-- **Current Phase**: **`v0.5.1` Ready / Deployed** — Elevated the Focus Canvas UI into an Apple-crafted mobile experience: monumental centered hero numerals (`76–84px` light tabular with spring pop), scrollable iOS Stopwatch-style lap list (newest set/run at the top with running cumulative splits & inline tap-to-edit), sliding segmented control pill, tactile press physics, hairline/soft-shadow surfaces, and a top floating Dynamic-Island-inspired rest countdown capsule that never overlaps the thumb keypad.
+- **Current Phase**: **`v0.5.2` Ready / Deployed** — Hardened auth session stability and cloud sync to make silent data loss impossible across backgrounded mobile PWAs, expired sessions, and flaky networks: persistent coalescing pending-sync queue (`cadence:pending-sync:v1`), flush-before-hydrate + deterministic cloud-merge overlay, serialized Server Action queue (preventing concurrent Supabase refresh-token rotation races), non-redirecting Server Action proxy pass-through, foreground `visibilitychange`/`online` sync, and a live sync/re-auth status banner.
 
 ---
 
@@ -35,8 +35,22 @@
 - [x] **Workout Stopwatch vs. Rest Countdown**: Separated count-up workout `스톱워치` (live pill under hero count, background checkpointing on set/total commit, plus `+5/+10/+15/+30분` and `분:초` manual entry) from count-down `휴식 타이머` (`1:00` / `1:30` / `2:00` + `세트 후 자동` toggle). Running mirrors the same progressive-disclosure drawers (`+ 시간 · 스톱워치`, `+ 메모`).
 - [x] **Flattened `/history` & Zero-Migration Data Preservation**: Unified `/history` with hairline-divided weekly summary, 4-activity pill trend chart, and collapsible `월간 달력` and `데이터 내보내기 · 계정` accordions; preserved `cadence` Postgres schema and `cadence:store:v3` local storage with zero data loss.
 
+### `v0.5.1` — Apple-Grade Hero, Stopwatch Lap List & Micro-Interactions (2026-12-03)
+- [x] **Hero & Stopwatch Lap List**: Monumental `76–84px` centered hero numerals with spring pop, newest-first scrollable Stopwatch-style lap list with running cumulative totals and tap-to-edit inline rows, sliding segmented control capsule, hairline surfaces, and top floating rest timer capsule.
+
+### `v0.5.2` — Offline-First Pending Sync Queue & Auth Hardening (2026-12-08)
+- [x] **Pending Sync Queue & Safe Merge (`src/lib/sync-queue.ts`, `src/lib/sync-queue.test.ts`)**: Persistent coalescing queue (`cadence:pending-sync:v1`) with monotonic revisions, account-ownership check, and `mergeCloudWithPendingOps` safety overlay so cloud hydration can never wipe local unsynced workouts on re-login.
+- [x] **Serialized Writes & Proxy/Action Hardening (`src/lib/supabase/proxy.ts`, `src/server/workout-actions.ts`, `src/lib/workout-store.ts`)**: Single serialized Server Action chain preventing concurrent refresh-token rotation races and `delete → insert` overlaps; `Next-Action` / non-GET requests pass through `proxy.ts` without 307 redirects; explicit `CloudActionResult` + DB error checking + idempotent running-log upserts + session-first strength upserts.
+- [x] **PWA Foreground Sync & Visible Status (`src/components/cloud-sync-bridge.tsx`, `src/components/history/history-view.tsx`)**: Added `visibilitychange` / `online` re-sync hooks, a floating status banner when re-login or retry sync is needed, and a pre-signout unsynced-data guard.
+
 ---
 
-## 2. Prioritized Next Steps
+## 2. Attempted Approaches & Root Causes Avoided
+
+- **Never fire-and-forget cloud writes or blindly overwrite `localStorage` on hydration**: Prior to `v0.5.2`, expired sessions in backgrounded mobile PWAs caused Server Action writes to silently fail (`if (!user) return;` + `proxy.ts` 307 redirects swallowed by `void ...`), leaving days of workouts local-only until re-login blindly overwrote `localStorage` with an older cloud snapshot. Always queue mutations durably in `cadence:pending-sync:v1`, serialize all Server Actions, surface auth/sync errors visually, and flush + merge before hydrating.
+
+---
+
+## 3. Prioritized Next Steps
 
 1. **Daily Real-World Dogfooding**: Continue refining quick presets, composer ergonomics, and chart/layout details from daily workouts.

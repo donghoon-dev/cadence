@@ -21,10 +21,20 @@ function isValidUuid(id: string | null | undefined): id is string {
   return Boolean(id && UUID_RE.test(id));
 }
 
+export type CloudActionResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "unconfigured" | "unauthenticated" | "error";
+      message?: string;
+    };
+
 export interface LoadedCloudData {
   configured: boolean;
   signedIn: boolean;
+  userId: string | null;
   email: string | null;
+  error?: string | null;
   snapshot: {
     sessions: WorkoutSession[];
     sets: WorkoutSet[];
@@ -35,16 +45,29 @@ export interface LoadedCloudData {
 
 export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData> {
   if (!hasSupabaseEnv()) {
-    return { configured: false, signedIn: false, email: null, snapshot: null };
+    return {
+      configured: false,
+      signedIn: false,
+      userId: null,
+      email: null,
+      snapshot: null,
+    };
   }
 
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    return { configured: true, signedIn: false, email: null, snapshot: null };
+  if (authError || !user) {
+    return {
+      configured: true,
+      signedIn: false,
+      userId: null,
+      email: null,
+      snapshot: null,
+    };
   }
 
   const uid = user.id;
@@ -73,6 +96,23 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
       .order("date", { ascending: false }),
   ]);
 
+  const firstReadError =
+    sessionsRes.error ??
+    setsRes.error ??
+    durationsRes.error ??
+    runsRes.error;
+
+  if (firstReadError) {
+    return {
+      configured: true,
+      signedIn: true,
+      userId: uid,
+      email: user.email ?? null,
+      error: firstReadError.message,
+      snapshot: null,
+    };
+  }
+
   const sessions: WorkoutSession[] = (sessionsRes.data ?? []).flatMap((row) => {
     const st = sessionTypeSchema.safeParse(row.session_type);
     const ss = sessionStatusSchema.safeParse(row.status);
@@ -91,7 +131,8 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
 
   const sets: WorkoutSet[] = (setsRes.data ?? []).flatMap((row) => {
     const normalized = normalizeStrengthKey(String(row.exercise));
-    const reps = row.reps !== null && row.reps !== undefined ? Number(row.reps) : 0;
+    const reps =
+      row.reps !== null && row.reps !== undefined ? Number(row.reps) : 0;
     if (!normalized || reps <= 0) return [];
     return [
       {
@@ -150,7 +191,9 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
   return {
     configured: true,
     signedIn: true,
+    userId: uid,
     email: user.email ?? null,
+    error: null,
     snapshot: {
       sessions,
       sets,
@@ -166,13 +209,17 @@ export async function replaceExerciseSetsForDateCloudAction(params: {
   exercise: StrengthKey;
   sets: readonly WorkoutSet[];
   hasRemainingStrengthSetsOnDate: boolean;
-}): Promise<void> {
-  if (!hasSupabaseEnv()) return;
+}): Promise<CloudActionResult> {
+  if (!hasSupabaseEnv()) return { ok: false, reason: "unconfigured" };
+
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return;
+  if (authError || !user) {
+    return { ok: false, reason: "unauthenticated" };
+  }
 
   const { session, date, exercise, sets, hasRemainingStrengthSetsOnDate } =
     params;
@@ -180,26 +227,33 @@ export async function replaceExerciseSetsForDateCloudAction(params: {
   const targetKeys =
     exercise === "squat" ? ["squat", "split_squat"] : [exercise];
 
-  await supabase
-    .from("workout_sets")
-    .delete()
-    .eq("user_id", user.id)
-    .eq("date", date)
-    .in("exercise", targetKeys);
-
   if (sets.length === 0) {
+    const { error: deleteErr } = await supabase
+      .from("workout_sets")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("date", date)
+      .in("exercise", targetKeys);
+    if (deleteErr) {
+      return { ok: false, reason: "error", message: deleteErr.message };
+    }
+
     if (!hasRemainingStrengthSetsOnDate) {
-      await supabase
+      const { error: sessionDelErr } = await supabase
         .from("workout_sessions")
         .delete()
         .eq("user_id", user.id)
         .eq("date", date)
         .eq("session_type", "strength");
+      if (sessionDelErr) {
+        return { ok: false, reason: "error", message: sessionDelErr.message };
+      }
     }
-    return;
+    return { ok: true };
   }
 
-  const { data: sessionRow } = await supabase
+  // Upsert parent session first so existing sets are never deleted if session upsert fails.
+  const { data: sessionRow, error: sessionErr } = await supabase
     .from("workout_sessions")
     .upsert(
       {
@@ -215,9 +269,25 @@ export async function replaceExerciseSetsForDateCloudAction(params: {
     .select("id")
     .single();
 
-  if (!sessionRow?.id) return;
+  if (sessionErr || !sessionRow?.id) {
+    return {
+      ok: false,
+      reason: "error",
+      message: sessionErr?.message ?? "운동 세션 저장에 실패했어요.",
+    };
+  }
 
-  await supabase.from("workout_sets").insert(
+  const { error: deleteErr } = await supabase
+    .from("workout_sets")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("date", date)
+    .in("exercise", targetKeys);
+  if (deleteErr) {
+    return { ok: false, reason: "error", message: deleteErr.message };
+  }
+
+  const { error: insertErr } = await supabase.from("workout_sets").insert(
     sets.map((s, idx) => ({
       ...(isValidUuid(s.id) ? { id: s.id } : {}),
       user_id: user.id,
@@ -231,32 +301,44 @@ export async function replaceExerciseSetsForDateCloudAction(params: {
       form_issue: false,
     })),
   );
+  if (insertErr) {
+    return { ok: false, reason: "error", message: insertErr.message };
+  }
+
+  return { ok: true };
 }
 
 export async function upsertExerciseDurationCloudAction(
   date: string,
   exercise: StrengthKey,
   durationSec: number,
-): Promise<void> {
-  if (!hasSupabaseEnv()) return;
+): Promise<CloudActionResult> {
+  if (!hasSupabaseEnv()) return { ok: false, reason: "unconfigured" };
+
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return;
+  if (authError || !user) {
+    return { ok: false, reason: "unauthenticated" };
+  }
 
   const clamped = Math.max(0, Math.min(86400, Math.round(durationSec)));
   if (clamped <= 0) {
-    await supabase
+    const { error } = await supabase
       .from("exercise_durations")
       .delete()
       .eq("user_id", user.id)
       .eq("date", date)
       .eq("exercise", exercise);
-    return;
+    if (error) {
+      return { ok: false, reason: "error", message: error.message };
+    }
+    return { ok: true };
   }
 
-  await supabase.from("exercise_durations").upsert(
+  const { error } = await supabase.from("exercise_durations").upsert(
     {
       user_id: user.id,
       date,
@@ -266,20 +348,29 @@ export async function upsertExerciseDurationCloudAction(
     },
     { onConflict: "user_id,date,exercise" },
   );
+  if (error) {
+    return { ok: false, reason: "error", message: error.message };
+  }
+
+  return { ok: true };
 }
 
-export async function insertRunningLogCloudAction(
+export async function upsertRunningLogCloudAction(
   session: WorkoutSession,
   log: RunningLog,
-): Promise<void> {
-  if (!hasSupabaseEnv()) return;
+): Promise<CloudActionResult> {
+  if (!hasSupabaseEnv()) return { ok: false, reason: "unconfigured" };
+
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return;
+  if (authError || !user) {
+    return { ok: false, reason: "unauthenticated" };
+  }
 
-  const { data: sessionRow } = await supabase
+  const { data: sessionRow, error: sessionErr } = await supabase
     .from("workout_sessions")
     .upsert(
       {
@@ -295,13 +386,17 @@ export async function insertRunningLogCloudAction(
     .select("id")
     .single();
 
+  if (sessionErr) {
+    return { ok: false, reason: "error", message: sessionErr.message };
+  }
+
   const durationSec = Math.max(0, Math.round(log.durationSec));
   const paceSecKm =
     durationSec > 0 && log.paceSecKm !== null && log.paceSecKm > 0
       ? log.paceSecKm
       : 0;
 
-  await supabase.from("running_logs").insert({
+  const payload = {
     ...(isValidUuid(log.id) ? { id: log.id } : {}),
     user_id: user.id,
     session_id: sessionRow?.id ?? null,
@@ -312,65 +407,60 @@ export async function insertRunningLogCloudAction(
     pace_sec_km: paceSecKm,
     is_pr: false,
     notes: log.notes,
-  });
-}
+  };
 
-export async function updateRunningLogCloudAction(
-  log: RunningLog,
-): Promise<void> {
-  if (!hasSupabaseEnv() || !isValidUuid(log.id)) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
+  const { error } = isValidUuid(log.id)
+    ? await supabase
+        .from("running_logs")
+        .upsert(payload, { onConflict: "id" })
+    : await supabase.from("running_logs").insert(payload);
 
-  const durationSec = Math.max(0, Math.round(log.durationSec));
-  const paceSecKm =
-    durationSec > 0 && log.paceSecKm !== null && log.paceSecKm > 0
-      ? log.paceSecKm
-      : 0;
+  if (error) {
+    return { ok: false, reason: "error", message: error.message };
+  }
 
-  await supabase
-    .from("running_logs")
-    .update({
-      date: log.date,
-      distance_km: log.distanceKm,
-      duration_sec: durationSec,
-      pace_sec_km: paceSecKm,
-      notes: log.notes,
-    })
-    .eq("id", log.id)
-    .eq("user_id", user.id);
+  return { ok: true };
 }
 
 export async function deleteRunningLogCloudAction(
   id: string,
   cleanupRunSessionsOnDate: string | null,
-): Promise<void> {
-  if (!hasSupabaseEnv()) return;
+): Promise<CloudActionResult> {
+  if (!hasSupabaseEnv()) return { ok: false, reason: "unconfigured" };
+
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return;
+  if (authError || !user) {
+    return { ok: false, reason: "unauthenticated" };
+  }
 
   if (isValidUuid(id)) {
-    await supabase
+    const { error } = await supabase
       .from("running_logs")
       .delete()
       .eq("id", id)
       .eq("user_id", user.id);
+    if (error) {
+      return { ok: false, reason: "error", message: error.message };
+    }
   }
 
   if (cleanupRunSessionsOnDate) {
-    await supabase
+    const { error } = await supabase
       .from("workout_sessions")
       .delete()
       .eq("user_id", user.id)
       .eq("date", cleanupRunSessionsOnDate)
       .in("session_type", ["point_run", "long_run", "easy_run"]);
+    if (error) {
+      return { ok: false, reason: "error", message: error.message };
+    }
   }
+
+  return { ok: true };
 }
 
 export async function deleteMyAccountCloudAction(): Promise<{

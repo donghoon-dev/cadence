@@ -22,7 +22,11 @@ import {
   toIsoDate,
 } from "@/domain";
 import { createClient } from "@/lib/supabase/client";
-import { clearLocalStoreCache, useCadenceStore } from "@/lib/workout-store";
+import {
+  clearLocalStoreCache,
+  syncWithCloud,
+  useCadenceStore,
+} from "@/lib/workout-store";
 import { deleteMyAccountCloudAction } from "@/server/workout-actions";
 
 const WEEKDAY_HEADERS = ["월", "화", "수", "목", "금", "토", "일"] as const;
@@ -114,6 +118,15 @@ export function HistoryView() {
   async function handleSignOut() {
     setAccountError(null);
     try {
+      if (store.sync.pendingCount > 0) {
+        const res = await syncWithCloud();
+        if (res.pendingCount > 0) {
+          setAccountError(
+            "클라우드에 아직 올라가지 않은 기록이 있어요. 연결을 확인한 뒤 동기화를 마치고 로그아웃해 주세요.",
+          );
+          return;
+        }
+      }
       const supabase = createClient();
       await supabase.auth.signOut();
       clearLocalStoreCache();
@@ -636,13 +649,32 @@ export function HistoryView() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted">
-                <span className="truncate">
-                  {store.account.signedIn
-                    ? (store.account.email ?? "클라우드 동기화 연결됨")
-                    : "로컬 저장 모드"}
-                </span>
+                <div className="min-w-0">
+                  <span className="block truncate">
+                    {store.account.signedIn
+                      ? (store.account.email ?? "클라우드 동기화 연결됨")
+                      : store.account.configured &&
+                          store.sync.status === "auth_required"
+                        ? "세션 만료 · 다시 로그인 필요"
+                        : "로컬 저장 모드"}
+                  </span>
+                  {store.sync.pendingCount > 0 && (
+                    <span className="mt-0.5 block text-[11px] font-medium text-accent">
+                      기기에 미동기화 기록 {store.sync.pendingCount}건 보관 중
+                    </span>
+                  )}
+                </div>
 
                 <div className="flex items-center gap-2">
+                  {store.sync.pendingCount > 0 && store.account.signedIn && (
+                    <button
+                      type="button"
+                      onClick={() => void syncWithCloud()}
+                      className="pressable min-h-[34px] rounded-full bg-accent-soft px-3 font-semibold text-accent"
+                    >
+                      지금 동기화
+                    </button>
+                  )}
                   {store.account.signedIn ? (
                     <button
                       type="button"

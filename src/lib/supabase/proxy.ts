@@ -35,11 +35,25 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  const { data } = await supabase.auth.getClaims();
-  const signedIn = Boolean(data?.claims?.sub);
+  let signedIn = false;
+  try {
+    const { data } = await supabase.auth.getClaims();
+    signedIn = Boolean(data?.claims?.sub);
+  } catch {
+    signedIn = false;
+  }
+
   const { pathname, search } = request.nextUrl;
+  const isServerActionOrMutation =
+    request.method !== "GET" || request.headers.has("next-action");
 
   if (!signedIn && !isPublicPath(pathname)) {
+    // Never redirect Server Actions or non-GET requests to /sign-in; let the
+    // action run and return an explicit { ok: false, reason: "unauthenticated" }
+    // so the client preserves local data in the pending sync queue and prompts re-login.
+    if (isServerActionOrMutation) {
+      return response;
+    }
     const target = request.nextUrl.clone();
     target.pathname = "/sign-in";
     target.search = "";

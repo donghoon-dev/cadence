@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { safeNext } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/client";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
+import { PENDING_QUEUE_STORAGE_KEY } from "@/lib/workout-store";
 
 export function SignInCard() {
   const searchParams = useSearchParams();
@@ -23,6 +24,7 @@ export function SignInCard() {
         window.localStorage.removeItem("cadence:store:v1");
         window.localStorage.removeItem("cadence:store:v2");
         window.localStorage.removeItem("cadence:store:v3");
+        window.localStorage.removeItem(PENDING_QUEUE_STORAGE_KEY);
       } catch {
         // Ignore storage errors.
       }

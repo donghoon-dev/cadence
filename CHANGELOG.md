@@ -2,6 +2,13 @@
 
 All notable changes to **Cadence** are documented here.
 
+## [0.5.2] — 2026-12-08
+
+### Fixed
+- **Zero-Loss Pending Sync Queue & Safe Cloud Merge (`src/lib/sync-queue.ts`, `src/lib/workout-store.ts`)**: Persisted every local strength/duration/running mutation in a coalescing revisioned queue (`cadence:pending-sync:v1`). Re-authenticating or reconnecting now flushes pending local edits to Supabase first and always overlays remaining unsynced ops on top of cloud snapshots so cloud hydration can never overwrite unsynced local records.
+- **Serialized Cloud Writes & Explicit Auth/DB Error Handling (`src/server/workout-actions.ts`, `src/lib/supabase/proxy.ts`)**: Serialized all cloud Server Actions through a single promise chain to eliminate concurrent Supabase refresh-token rotation races and interleaved set mutations, excluded `Next-Action` / non-GET requests from 307 redirects in `proxy.ts`, added idempotent running-log upserts, and checked all auth/DB errors instead of silently returning `void`.
+- **Foreground Session Refresh & Visible Sync Banner (`src/components/cloud-sync-bridge.tsx`, `src/components/history/history-view.tsx`)**: Added `visibilitychange` and `online` sync triggers for backgrounded mobile PWAs, a top floating status banner whenever re-login or retry sync is required, and a pre-signout pending-sync guard in `/history`.
+
 ## [0.5.1] — 2026-12-03
 
 ### Changed
