@@ -9,6 +9,7 @@ import {
   type ActivityKey,
   collectActiveDatesSet,
   computeActivitySeries,
+  computeRecentRhythmGrid,
   computeWeeklyComparison,
   exportDailySummariesCsv,
   exportSummaryMarkdown,
@@ -59,7 +60,9 @@ export function HistoryView() {
 
   const [selectedActivity, setSelectedActivity] =
     useState<ActivityKey>("pushup");
-  const [visibleHistoryCount, setVisibleHistoryCount] = useState(6);
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(8);
+  const [selectedRhythmDate, setSelectedRhythmDate] =
+    useState<string>(todayIso);
 
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
@@ -84,6 +87,20 @@ export function HistoryView() {
     store.runningLogs,
   );
 
+  const rhythm = computeRecentRhythmGrid(
+    todayIso,
+    store.sets,
+    store.runningLogs,
+    4,
+  );
+
+  const rhythmDateOverview = summarizeDateOverview(
+    selectedRhythmDate,
+    store.sets,
+    store.durations,
+    store.runningLogs,
+  );
+
   const series = computeActivitySeries(
     selectedActivity,
     store.sets,
@@ -93,7 +110,18 @@ export function HistoryView() {
 
   const chartPoints = series.pointsChronological.slice(-10);
   const maxChartVal = Math.max(1, ...chartPoints.map((pt) => pt.value));
+  const avgVal = series.averageDailyValue ?? 0;
+  const avgLinePct =
+    avgVal > 0
+      ? Math.min(96, Math.max(10, Math.round((avgVal / maxChartVal) * 100)))
+      : null;
+
   const recentReversed = [...series.pointsChronological].reverse();
+  const maxSeriesDailyVal = Math.max(
+    1,
+    series.bestDailyValue ?? 1,
+    ...recentReversed.map((pt) => pt.value),
+  );
 
   const calendarCells = getMonthCalendarGrid(calYear, calMonth0);
   const activeDatesSet = collectActiveDatesSet(store.sets, store.runningLogs);
@@ -161,17 +189,23 @@ export function HistoryView() {
   }
 
   const activeDayDelta = weekly.thisWeekActiveDays - weekly.lastWeekActiveDays;
+  const rhythmPct =
+    rhythm.trackedDaysCount > 0
+      ? Math.round((rhythm.activeDaysCount / rhythm.trackedDaysCount) * 100)
+      : 0;
 
   return (
-    <div className="mx-auto max-w-md space-y-6 px-5 pt-5 pb-28">
-      {/* 1. Weekly Summary Header + Flat 2x2 Grid */}
+    <div className="mx-auto max-w-md space-y-6 px-4 pt-4 pb-28">
+      {/* 1. This Week vs. Last Week Proportional Comparison Tracks */}
       <section className="space-y-3">
-        <header className="flex items-baseline justify-between gap-2">
+        <header className="flex items-baseline justify-between gap-2 px-1">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">이번 주</h1>
+            <h1 className="text-xl font-semibold tracking-tight">
+              이번 주 vs 지난주
+            </h1>
             <p className="text-xs text-muted">
               {formatShortMonthDay(weekly.weekStart)} ~{" "}
-              {formatShortMonthDay(weekly.weekEnd)}
+              {formatShortMonthDay(weekly.weekEnd)} · 점선은 지난주 기록
             </p>
           </div>
           <p className="text-right text-xs tabular-nums text-muted">
@@ -183,69 +217,109 @@ export function HistoryView() {
               ? ` · ${formatDurationCompact(weekly.thisWeekTotalDurationSec)}`
               : ""}
             {weekly.lastWeekActiveDays > 0
-              ? ` · 지난주 ${activeDayDelta > 0 ? `+${activeDayDelta}` : activeDayDelta}일`
+              ? ` (${activeDayDelta > 0 ? `+${activeDayDelta}` : activeDayDelta}일)`
               : ""}
           </p>
         </header>
 
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-hairline py-4">
+        <div className="space-y-3.5 rounded-[26px] bg-surface p-4 ring-1 ring-border">
           {weekly.items.map((item) => {
-            const hasThisWeek = item.thisWeekTotal > 0;
-            const hasEither =
-              item.thisWeekTotal > 0 || item.lastWeekTotal > 0;
-            const sign = item.delta > 0 ? "+" : "";
             const isSelected = selectedActivity === item.key;
+            const hasAny = item.thisWeekTotal > 0 || item.lastWeekTotal > 0;
+            const scaleMax = Math.max(
+              item.lastWeekTotal * 1.25,
+              item.thisWeekTotal * 1.06,
+              1,
+            );
+            const thisPct =
+              item.thisWeekTotal > 0
+                ? Math.min(
+                    100,
+                    Math.max(
+                      5,
+                      Math.round((item.thisWeekTotal / scaleMax) * 100),
+                    ),
+                  )
+                : 0;
+            const lastPct =
+              item.lastWeekTotal > 0
+                ? Math.round((item.lastWeekTotal / scaleMax) * 100)
+                : null;
+            const ahead =
+              item.thisWeekTotal > 0 && item.thisWeekTotal > item.lastWeekTotal;
+            const sign = item.delta > 0 ? "+" : "";
+
             return (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => {
                   setSelectedActivity(item.key);
-                  setVisibleHistoryCount(6);
+                  setVisibleHistoryCount(8);
                 }}
-                className="pressable text-left"
+                className="pressable block w-full space-y-1.5 text-left"
               >
-                <div className="flex items-center justify-between gap-1">
+                <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
                   <span
-                    className={`flex items-center gap-1.5 text-xs ${
-                      isSelected ? "font-semibold text-foreground" : "text-muted"
+                    className={`flex items-center gap-1.5 ${
+                      isSelected
+                        ? "font-semibold text-foreground"
+                        : "font-medium text-muted"
                     }`}
                   >
                     <span>{item.label}</span>
                     {isSelected && (
                       <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                     )}
+                    {item.thisWeekDurationSec > 0 && (
+                      <span className="font-normal text-muted">
+                        · {formatDurationCompact(item.thisWeekDurationSec)}
+                      </span>
+                    )}
                   </span>
-                  {item.thisWeekDurationSec > 0 && (
-                    <span className="text-[11px] tabular-nums text-muted">
-                      {formatDurationCompact(item.thisWeekDurationSec)}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1 flex items-baseline gap-1.5">
-                  <span
-                    className={`text-[26px] leading-tight font-semibold tracking-[-0.03em] tabular-nums ${
-                      hasThisWeek ? "text-foreground" : "text-foreground/22"
-                    }`}
-                  >
-                    {item.thisWeekTotal}
-                    <span className="ml-0.5 text-xs font-normal text-muted">
-                      {item.unit}
-                    </span>
-                  </span>
-                  {hasEither && (
+
+                  <div className="flex items-baseline gap-1.5">
                     <span
-                      className={`text-xs tabular-nums ${
-                        item.delta > 0
-                          ? "font-semibold text-accent"
-                          : "text-muted"
+                      className={`text-sm font-semibold ${
+                        item.thisWeekTotal > 0
+                          ? "text-foreground"
+                          : "text-foreground/25"
                       }`}
                     >
-                      {item.delta === 0
-                        ? "동일"
-                        : `${sign}${item.delta}${item.unit}`}
+                      {item.thisWeekTotal}
+                      <span className="ml-0.5 text-xs font-normal text-muted">
+                        {item.unit}
+                      </span>
                     </span>
+                    {hasAny && (
+                      <span
+                        className={
+                          item.delta > 0
+                            ? "font-semibold text-accent"
+                            : "text-muted"
+                        }
+                      >
+                        {item.delta === 0
+                          ? "지난주와 동일"
+                          : `${sign}${item.delta}${item.unit}`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="relative h-2.5 overflow-hidden rounded-full bg-surface-muted">
+                  {lastPct !== null && (
+                    <div
+                      style={{ left: `${lastPct}%` }}
+                      className="pointer-events-none absolute top-0 bottom-0 z-10 border-l-2 border-dashed border-foreground/45"
+                    />
                   )}
+                  <div
+                    style={{ width: `${thisPct}%` }}
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      ahead ? "bg-accent" : "bg-foreground/75"
+                    }`}
+                  />
                 </div>
               </button>
             );
@@ -253,12 +327,84 @@ export function HistoryView() {
         </div>
       </section>
 
-      {/* 2. Per-Activity Trend & Personal Bests */}
+      {/* 2. Recent 28-Day Rhythm Consistency Matrix */}
+      <section className="space-y-2.5">
+        <div className="flex items-baseline justify-between px-1">
+          <h2 className="text-sm font-semibold tracking-tight">
+            최근 4주 리듬
+          </h2>
+          <span className="text-xs font-semibold tabular-nums text-accent">
+            {rhythm.trackedDaysCount}일 중 {rhythm.activeDaysCount}일 운동 (
+            {rhythmPct}%)
+          </span>
+        </div>
+
+        <div className="space-y-3 rounded-[26px] bg-surface p-4 ring-1 ring-border">
+          <div className="grid grid-cols-7 text-center text-[11px] font-medium text-muted">
+            {WEEKDAY_HEADERS.map((w) => (
+              <span key={w}>{w}</span>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {rhythm.cells.map((cell) => {
+              const isSelected = cell.date === selectedRhythmDate;
+              const lvl = cell.activeMovementCount;
+              const toneClass = cell.isFuture
+                ? "bg-surface-muted/35 text-muted/30"
+                : lvl === 0
+                  ? "bg-surface-muted/75 text-muted"
+                  : lvl === 1
+                    ? "bg-accent/22 font-semibold text-accent"
+                    : lvl === 2
+                      ? "bg-accent/65 font-semibold text-accent-foreground"
+                      : "bg-accent font-semibold text-accent-foreground";
+
+              return (
+                <button
+                  key={cell.date}
+                  type="button"
+                  disabled={cell.isFuture}
+                  onClick={() => setSelectedRhythmDate(cell.date)}
+                  className={`pressable flex h-8 items-center justify-center rounded-lg text-[11px] tabular-nums transition-all ${toneClass} ${
+                    isSelected ? "ring-2 ring-foreground" : ""
+                  }`}
+                >
+                  {cell.dayNumber}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-hairline pt-2.5 text-xs">
+            <div className="min-w-0">
+              <span className="font-semibold text-foreground">
+                {formatKoreanDateHeader(selectedRhythmDate)}
+              </span>
+              <p className="mt-0.5 truncate text-muted">
+                {rhythmDateOverview.hasAnyActivity
+                  ? rhythmDateOverview.items
+                      .map((it) => `${it.label} ${it.primaryText}`)
+                      .join(" · ")
+                  : "쉬어간 날"}
+              </p>
+            </div>
+            <Link
+              href={`/today?date=${selectedRhythmDate}`}
+              className="pressable shrink-0 rounded-full bg-surface-muted px-3 py-1.5 text-xs font-semibold text-foreground"
+            >
+              열기 ›
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Per-Activity Growth Chart + D-Style Session Strata Breakdown */}
       <section className="space-y-4">
-        {/* Sliding iOS-Style Segmented Control */}
+        {/* Sliding Segmented Switcher */}
         <div
           role="tablist"
-          aria-label="종목별 추이 선택"
+          aria-label="종목별 성장 리포트 선택"
           className="relative grid grid-cols-4 rounded-2xl bg-surface-muted/90 p-1"
         >
           <div
@@ -279,7 +425,7 @@ export function HistoryView() {
                 aria-label={ACTIVITY_META[key].label}
                 onClick={() => {
                   setSelectedActivity(key);
-                  setVisibleHistoryCount(6);
+                  setVisibleHistoryCount(8);
                 }}
                 className={`relative z-10 min-h-[38px] rounded-[12px] text-[13px] transition-colors duration-200 ${
                   active
@@ -293,22 +439,27 @@ export function HistoryView() {
           })}
         </div>
 
-        {/* Flat 3-Column KPI Strip */}
-        <div className="grid grid-cols-3 text-center">
+        {/* 3 Editorial KPIs */}
+        <div className="grid grid-cols-3 rounded-[24px] bg-surface py-3.5 text-center ring-1 ring-border">
           <div className="px-2">
-            <p className="text-[11px] text-muted">누적</p>
+            <p className="text-[11px] text-muted">총 누적</p>
             <p className="mt-0.5 text-[20px] font-semibold tracking-[-0.02em] tabular-nums">
               {series.cumulativeValue.toLocaleString()}
               <span className="ml-0.5 text-xs font-normal text-muted">
                 {series.unit}
               </span>
             </p>
-            <p className="text-[11px] text-muted">{series.activeDays}일</p>
+            <p className="text-[11px] text-muted">
+              {series.activeDays}일
+              {series.cumulativeDurationSec > 0
+                ? ` · ${formatDurationCompact(series.cumulativeDurationSec)}`
+                : ""}
+            </p>
           </div>
 
           <div className="border-x border-hairline px-2">
             <p className="text-[11px] text-muted">
-              {selectedActivity === "run" ? "최장 거리" : "하루 최다"}
+              {selectedActivity === "run" ? "최장 거리" : "하루 최고"}
             </p>
             <p className="mt-0.5 text-[20px] font-semibold tracking-[-0.02em] tabular-nums">
               {series.bestDailyValue !== null ? (
@@ -356,152 +507,206 @@ export function HistoryView() {
                 ? series.bestPaceDate
                   ? formatShortMonthDay(series.bestPaceDate)
                   : "1km 이상"
-                : series.bestSingleSetReps !== null
-                  ? "단일 세트"
+                : series.averageDailyValue !== null
+                  ? `일평균 ${series.averageDailyValue}개`
                   : "기록 전"}
             </p>
           </div>
         </div>
 
-        {/* Clean High-Contrast Bar Chart */}
+        {/* 10-Session Trend Chart with Dashed Personal Average Line */}
         {chartPoints.length > 0 ? (
-          <div className="flex h-32 items-end gap-2 px-1 pt-4 pb-1">
-            {chartPoints.map((pt, idx) => {
-              const heightPct = Math.max(
-                12,
-                Math.round((pt.value / maxChartVal) * 100),
-              );
-              const isLatest = idx === chartPoints.length - 1;
-              return (
-                <Link
-                  key={pt.date}
-                  href={`/today?date=${pt.date}&activity=${selectedActivity}`}
-                  className="pressable flex h-full flex-1 flex-col items-center justify-end gap-1.5"
-                >
-                  <span
-                    className={`text-[10px] tabular-nums ${
-                      isLatest
-                        ? "font-semibold text-accent"
-                        : "font-medium text-muted"
-                    }`}
+          <div className="space-y-2 rounded-[26px] bg-surface p-4 ring-1 ring-border">
+            <div className="flex items-center justify-between text-xs text-muted">
+              <span className="font-medium">
+                최근 {chartPoints.length}회 추이
+              </span>
+              {series.averageDailyValue !== null && (
+                <span className="tabular-nums">
+                  점선 = 내 평균 {series.averageDailyValue}
+                  {series.unit}
+                </span>
+              )}
+            </div>
+
+            <div className="relative flex h-36 items-end gap-2 pt-5 pb-1">
+              {avgLinePct !== null && chartPoints.length >= 2 && (
+                <div
+                  style={{
+                    bottom: `calc(${Math.round(avgLinePct * 0.72)}% + 22px)`,
+                  }}
+                  className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-foreground/35"
+                />
+              )}
+
+              {chartPoints.map((pt, idx) => {
+                const heightPct = Math.max(
+                  12,
+                  Math.round((pt.value / maxChartVal) * 100),
+                );
+                const isLatest = idx === chartPoints.length - 1;
+                const aboveAvg = pt.value >= avgVal && avgVal > 0;
+                return (
+                  <Link
+                    key={pt.date}
+                    href={`/today?date=${pt.date}&activity=${selectedActivity}`}
+                    className="pressable flex h-full flex-1 flex-col items-center justify-end gap-1.5"
                   >
-                    {pt.value}
-                  </span>
-                  <div className="flex w-full flex-1 items-end justify-center border-b border-hairline">
-                    <div
-                      style={{ height: `${heightPct}%` }}
-                      className={`w-full max-w-[24px] rounded-t-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        isLatest
-                          ? "bg-accent"
-                          : "bg-foreground/15 dark:bg-foreground/18"
+                    <span
+                      className={`text-[10px] tabular-nums ${
+                        isLatest || aboveAvg
+                          ? "font-semibold text-accent"
+                          : "font-medium text-muted"
                       }`}
-                    />
-                  </div>
-                  <span
-                    className={`text-[10px] tabular-nums ${
-                      isLatest ? "font-medium text-foreground" : "text-muted"
-                    }`}
-                  >
-                    {formatShortMonthDay(pt.date)}
-                  </span>
-                </Link>
-              );
-            })}
+                    >
+                      {pt.value}
+                    </span>
+                    <div className="flex w-full flex-1 items-end justify-center border-b border-hairline">
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={`w-full max-w-[24px] rounded-t-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          isLatest
+                            ? "bg-accent"
+                            : aboveAvg
+                              ? "bg-accent/70"
+                              : "bg-foreground/16 dark:bg-foreground/20"
+                        }`}
+                      />
+                    </div>
+                    <span
+                      className={`text-[10px] tabular-nums ${
+                        isLatest ? "font-semibold text-foreground" : "text-muted"
+                      }`}
+                    >
+                      {formatShortMonthDay(pt.date)}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
           </div>
         ) : (
-          <p className="py-6 text-center text-xs text-muted">
+          <div className="rounded-[26px] bg-surface py-8 text-center text-xs text-muted ring-1 ring-border">
             아직 {ACTIVITY_META[selectedActivity].label} 기록이 없어요
-          </p>
+          </div>
         )}
 
-        {/* Full-Row Interactive Date Rows */}
+        {/* D-Style Segmented Session Strata Breakdown Rows */}
         {recentReversed.length > 0 && (
-          <div className="divide-y divide-hairline border-t border-hairline">
-            {recentReversed.slice(0, visibleHistoryCount).map((pt) => {
-              const sign =
-                pt.deltaFromPrev !== null && pt.deltaFromPrev > 0 ? "+" : "";
-              const detailText =
-                selectedActivity === "run"
-                  ? pt.durationSec > 0
-                    ? `${formatDuration(pt.durationSec)}${
-                        pt.paceSecKm !== null
-                          ? ` · ${formatPace(pt.paceSecKm)}`
+          <div className="space-y-2">
+            <h3 className="px-1 text-xs font-semibold text-muted">
+              일자별 기록 · 세트 비율
+            </h3>
+
+            <div className="divide-y divide-hairline rounded-[26px] bg-surface px-4 ring-1 ring-border">
+              {recentReversed.slice(0, visibleHistoryCount).map((pt) => {
+                const sign =
+                  pt.deltaFromPrev !== null && pt.deltaFromPrev > 0 ? "+" : "";
+                const detailText =
+                  selectedActivity === "run"
+                    ? pt.durationSec > 0
+                      ? `${formatDuration(pt.durationSec)}${
+                          pt.paceSecKm !== null
+                            ? ` · ${formatPace(pt.paceSecKm)}`
+                            : ""
+                        }`
+                      : ""
+                    : `${pt.isTotalOnly ? "총합" : `${pt.entryCount}세트`}${
+                        pt.durationSec > 0
+                          ? ` · ${formatDurationCompact(pt.durationSec)}`
                           : ""
-                      }`
-                    : ""
-                  : `${pt.isTotalOnly ? "총합" : `${pt.entryCount}세트`}${
-                      pt.durationSec > 0
-                        ? ` · ${formatDurationCompact(pt.durationSec)}`
-                        : ""
-                    }`;
+                      }`;
+                const aboveAvg = pt.value >= avgVal && avgVal > 0;
 
-              return (
-                <Link
-                  key={pt.date}
-                  href={`/today?date=${pt.date}&activity=${selectedActivity}`}
-                  className="flex min-h-[54px] items-center justify-between gap-2 px-0.5 py-2.5 transition-colors active:bg-surface-muted/40"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-baseline gap-2">
-                      <span className="w-[38px] shrink-0 text-xs tabular-nums text-muted">
-                        {formatShortMonthDay(pt.date)}
-                      </span>
-                      <span className="text-[15px] font-semibold tabular-nums">
-                        {pt.value}
-                        <span className="ml-0.5 text-xs font-normal text-muted">
-                          {series.unit}
-                        </span>
-                      </span>
-                      {pt.deltaFromPrev !== null && (
-                        <span
-                          className={`text-xs tabular-nums ${
-                            pt.deltaFromPrev > 0
-                              ? "font-semibold text-accent"
-                              : "text-muted"
-                          }`}
-                        >
-                          {pt.deltaFromPrev === 0
-                            ? "동일"
-                            : `${sign}${pt.deltaFromPrev}${series.unit}`}
-                        </span>
-                      )}
-                    </div>
-                    {detailText && (
-                      <p className="mt-0.5 pl-[46px] text-xs text-muted">
-                        {detailText}
-                      </p>
-                    )}
-                  </div>
-
-                  <span
-                    aria-hidden="true"
-                    className="shrink-0 pl-2 text-base text-muted/45"
+                return (
+                  <Link
+                    key={pt.date}
+                    href={`/today?date=${pt.date}&activity=${selectedActivity}`}
+                    className="block space-y-2 py-3.5 transition-colors active:opacity-75"
                   >
-                    ›
-                  </span>
-                </Link>
-              );
-            })}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-2">
+                        <span className="w-[38px] shrink-0 text-xs font-medium tabular-nums text-muted">
+                          {formatShortMonthDay(pt.date)}
+                        </span>
+                        <span className="text-[15px] font-semibold tabular-nums">
+                          {pt.value}
+                          <span className="ml-0.5 text-xs font-normal text-muted">
+                            {series.unit}
+                          </span>
+                        </span>
+                        {pt.deltaFromPrev !== null && (
+                          <span
+                            className={`text-xs tabular-nums ${
+                              pt.deltaFromPrev > 0
+                                ? "font-semibold text-accent"
+                                : "text-muted"
+                            }`}
+                          >
+                            {pt.deltaFromPrev === 0
+                              ? "직전과 동일"
+                              : `${sign}${pt.deltaFromPrev}${series.unit}`}
+                          </span>
+                        )}
+                      </div>
 
-            {recentReversed.length > visibleHistoryCount && (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setVisibleHistoryCount((c) => c + 10)}
-                  className="pressable min-h-[42px] w-full text-xs font-medium text-muted hover:text-foreground"
-                >
-                  이전 내역 더 보기 ({recentReversed.length - visibleHistoryCount}
-                  건)
-                </button>
-              </div>
-            )}
+                      <div className="flex shrink-0 items-baseline gap-1.5 text-xs text-muted">
+                        {detailText && (
+                          <span className="tabular-nums">{detailText}</span>
+                        )}
+                        <span aria-hidden="true" className="text-muted/50">
+                          ›
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Proportional Segmented Set Strata Bar */}
+                    {pt.segments.length > 0 && (
+                      <div className="flex h-5 gap-1 overflow-hidden rounded-lg">
+                        {pt.segments.map((segVal, sIdx) => {
+                          const wPct = Math.max(
+                            8,
+                            Math.round((segVal / maxSeriesDailyVal) * 100),
+                          );
+                          return (
+                            <div
+                              key={`${pt.date}-${sIdx}`}
+                              style={{ width: `${wPct}%` }}
+                              className={`flex h-full items-center justify-center rounded-md px-1 text-[10px] font-semibold tabular-nums ${
+                                aboveAvg
+                                  ? "bg-accent text-accent-foreground"
+                                  : "bg-surface-muted text-foreground"
+                              }`}
+                            >
+                              {wPct >= 11 ? segVal : ""}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </Link>
+                );
+              })}
+
+              {recentReversed.length > visibleHistoryCount && (
+                <div className="py-1">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleHistoryCount((c) => c + 10)}
+                    className="pressable min-h-[42px] w-full text-xs font-medium text-muted hover:text-foreground"
+                  >
+                    이전 내역 더 보기 (
+                    {recentReversed.length - visibleHistoryCount}건)
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </section>
 
-      {/* 3. Collapsible Monthly Calendar & Data/Account Footer */}
-      <section className="divide-y divide-hairline border-t border-hairline">
-        {/* Monthly Calendar Accordion */}
+      {/* 4. Collapsible Full Monthly Calendar & Data/Account Footer */}
+      <section className="divide-y divide-hairline border-t border-hairline px-1">
         <div>
           <button
             type="button"
@@ -509,8 +714,8 @@ export function HistoryView() {
             className="flex min-h-[48px] w-full items-center justify-between text-xs font-medium text-foreground"
           >
             <span>
-              월간 달력 ({calYear}년 {calMonth0 + 1}월 · {activeDaysInMonth}일
-              운동)
+              전체 월간 달력 ({calYear}년 {calMonth0 + 1}월 ·{" "}
+              {activeDaysInMonth}일 운동)
             </span>
             <span
               className={`text-muted transition-transform duration-200 ${
@@ -588,7 +793,7 @@ export function HistoryView() {
                 })}
               </div>
 
-              <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface p-3.5 shadow-[var(--shadow-soft)] ring-1 ring-hairline">
+              <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface p-3.5 ring-1 ring-border">
                 <div className="min-w-0 space-y-0.5">
                   <p className="text-xs font-semibold">
                     {formatKoreanDateHeader(selectedCalDate)}

@@ -19,6 +19,69 @@ function roundKm(val: number): number {
   return Math.round(val * 100) / 100;
 }
 
+const DEFAULT_RECENT_REPS: Record<StrengthKey, readonly number[]> = {
+  pushup: [20, 15, 30],
+  squat: [30, 20, 40],
+  pullup: [6, 5, 8],
+};
+
+const DEFAULT_RECENT_RUN_KM: readonly number[] = [5, 3, 7];
+
+/**
+ * Resolves total workout duration (seconds) for a strength `(date, exercise)` pair
+ * by combining per-set stopwatch measurements (`elapsedSec`) with any manual daily
+ * duration entry (`exercise_durations`).
+ */
+export function resolveStrengthDayDurationSec(
+  matchingSets: readonly WorkoutSet[],
+  manualDurationSec: number,
+): {
+  durationSec: number;
+  timedSetsSec: number;
+  timedSetCount: number;
+  manualDurationSec: number;
+} {
+  let timedSetsSec = 0;
+  let timedSetCount = 0;
+  for (const s of matchingSets) {
+    const sec = s.elapsedSec ?? 0;
+    if (sec > 0) {
+      timedSetsSec += sec;
+      timedSetCount += 1;
+    }
+  }
+  const cleanManual = Math.max(0, Math.round(manualDurationSec));
+  return {
+    durationSec: Math.max(cleanManual, timedSetsSec),
+    timedSetsSec,
+    timedSetCount,
+    manualDurationSec: cleanManual,
+  };
+}
+
+function buildResolvedStrengthDurationMap(
+  sets: readonly WorkoutSet[],
+  durations: readonly ExerciseDuration[],
+): Map<string, number> {
+  const timedByKey = new Map<string, number>();
+  for (const s of sets) {
+    if (s.reps <= 0) continue;
+    const sec = s.elapsedSec ?? 0;
+    if (sec > 0) {
+      const k = `${s.date}:${s.exercise}`;
+      timedByKey.set(k, (timedByKey.get(k) ?? 0) + sec);
+    }
+  }
+
+  const resolved = new Map<string, number>(timedByKey);
+  for (const d of durations) {
+    if (d.durationSec <= 0) continue;
+    const k = `${d.date}:${d.exercise}`;
+    resolved.set(k, Math.max(d.durationSec, resolved.get(k) ?? 0));
+  }
+  return resolved;
+}
+
 export interface StrengthDaySummary {
   date: string;
   exercise: StrengthKey;
@@ -26,6 +89,9 @@ export interface StrengthDaySummary {
   setCount: number;
   isTotalOnly: boolean;
   durationSec: number;
+  timedSetsSec: number;
+  timedSetCount: number;
+  manualDurationSec: number;
   sets: WorkoutSet[];
 }
 
@@ -45,13 +111,21 @@ export function summarizeStrengthDay(
   const durationEntry = durations.find(
     (d) => d.date === date && d.exercise === exercise,
   );
+  const resolvedDur = resolveStrengthDayDurationSec(
+    matchingSets,
+    durationEntry?.durationSec ?? 0,
+  );
+
   return {
     date,
     exercise,
     totalReps,
     setCount: matchingSets.length,
     isTotalOnly,
-    durationSec: durationEntry?.durationSec ?? 0,
+    durationSec: resolvedDur.durationSec,
+    timedSetsSec: resolvedDur.timedSetsSec,
+    timedSetCount: resolvedDur.timedSetCount,
+    manualDurationSec: resolvedDur.manualDurationSec,
     sets: matchingSets,
   };
 }
@@ -152,9 +226,7 @@ export function computeStrengthDelta(
     previousDate !== null ? (totalsByDate.get(previousDate) ?? null) : null;
   const previousDurationSec =
     previousDate !== null
-      ? (durations.find(
-          (d) => d.date === previousDate && d.exercise === exercise,
-        )?.durationSec ?? 0)
+      ? summarizeStrengthDay(previousDate, exercise, sets, durations).durationSec
       : null;
 
   const repsDelta =
@@ -389,7 +461,16 @@ export function computeWeeklyComparison(
     else if (inLastWeek(r.date)) activeLastWeek.add(r.date);
   }
 
+  const resolvedDurMap = buildResolvedStrengthDurationMap(sets, durations);
   const items: WeeklyActivityComparisonItem[] = [];
+  let thisStrengthDur = 0;
+  let lastStrengthDur = 0;
+
+  for (const [key, sec] of resolvedDurMap.entries()) {
+    const dt = key.slice(0, 10);
+    if (inThisWeek(dt)) thisStrengthDur += sec;
+    else if (inLastWeek(dt)) lastStrengthDur += sec;
+  }
 
   for (const ex of STRENGTH_KEYS) {
     let thisTotal = 0;
@@ -407,9 +488,10 @@ export function computeWeeklyComparison(
     }
 
     let thisDur = 0;
-    for (const d of durations) {
-      if (d.exercise === ex && inThisWeek(d.date)) {
-        thisDur += d.durationSec;
+    for (const [key, sec] of resolvedDurMap.entries()) {
+      if (key.endsWith(`:${ex}`)) {
+        const dt = key.slice(0, 10);
+        if (inThisWeek(dt)) thisDur += sec;
       }
     }
 
@@ -457,13 +539,6 @@ export function computeWeeklyComparison(
     thisWeekDays: runDays.size,
   });
 
-  const thisStrengthDur = durations
-    .filter((d) => inThisWeek(d.date))
-    .reduce((acc, d) => acc + d.durationSec, 0);
-  const lastStrengthDur = durations
-    .filter((d) => inLastWeek(d.date))
-    .reduce((acc, d) => acc + d.durationSec, 0);
-
   return {
     weekStart,
     weekEnd,
@@ -479,6 +554,7 @@ export interface ActivityDayPoint {
   date: string;
   value: number; // reps for strength, km for run
   entryCount: number; // sets count or runs count
+  segments: number[]; // ordered per-set reps or per-run distances for D-style strata bars
   isTotalOnly: boolean;
   durationSec: number;
   paceSecKm: number | null;
@@ -491,6 +567,7 @@ export interface ActivitySeriesSummary {
   activeDays: number;
   cumulativeValue: number;
   cumulativeDurationSec: number;
+  averageDailyValue: number | null;
   bestDailyValue: number | null;
   bestDailyDate: string | null;
   bestSingleSetReps: number | null;
@@ -508,7 +585,14 @@ export function computeActivitySeries(
   if (activity === "run") {
     const map = new Map<
       string,
-      { km: number; sec: number; timedKm: number; timedSec: number; count: number }
+      {
+        km: number;
+        sec: number;
+        timedKm: number;
+        timedSec: number;
+        count: number;
+        segments: number[];
+      }
     >();
     for (const r of runs) {
       if (r.distanceKm <= 0) continue;
@@ -518,6 +602,7 @@ export function computeActivitySeries(
         timedKm: 0,
         timedSec: 0,
         count: 0,
+        segments: [],
       };
       const hasTime = r.durationSec > 0;
       map.set(r.date, {
@@ -526,6 +611,7 @@ export function computeActivitySeries(
         timedKm: prev.timedKm + (hasTime ? r.distanceKm : 0),
         timedSec: prev.timedSec + (hasTime ? r.durationSec : 0),
         count: prev.count + 1,
+        segments: [...prev.segments, roundKm(r.distanceKm)],
       });
     }
 
@@ -553,6 +639,7 @@ export function computeActivitySeries(
         date: dt,
         value: entry.km,
         entryCount: entry.count,
+        segments: entry.segments,
         isTotalOnly: false,
         durationSec: entry.sec,
         paceSecKm: pace,
@@ -583,6 +670,8 @@ export function computeActivitySeries(
       activeDays: points.length,
       cumulativeValue: cumulativeKm,
       cumulativeDurationSec: cumulativeSec,
+      averageDailyValue:
+        points.length > 0 ? roundKm(cumulativeKm / points.length) : null,
       bestDailyValue: bestDailyKm,
       bestDailyDate,
       bestSingleSetReps: null,
@@ -593,35 +682,31 @@ export function computeActivitySeries(
   }
 
   // Strength activity
-  const map = new Map<
-    string,
-    { reps: number; count: number; allTotal: boolean }
-  >();
+  const matchingByDate = new Map<string, WorkoutSet[]>();
   let bestSingleSetReps: number | null = null;
 
   for (const s of sets) {
     if (s.exercise !== activity || s.reps <= 0) continue;
-    const prev = map.get(s.date) ?? { reps: 0, count: 0, allTotal: true };
-    const isTotal = s.entryKind === "total";
-    map.set(s.date, {
-      reps: prev.reps + s.reps,
-      count: prev.count + 1,
-      allTotal: prev.allTotal && isTotal,
-    });
-    if (!isTotal && (bestSingleSetReps === null || s.reps > bestSingleSetReps)) {
+    const list = matchingByDate.get(s.date) ?? [];
+    list.push(s);
+    matchingByDate.set(s.date, list);
+    if (
+      s.entryKind !== "total" &&
+      (bestSingleSetReps === null || s.reps > bestSingleSetReps)
+    ) {
       bestSingleSetReps = s.reps;
     }
   }
 
-  const durByDate = new Map<string, number>();
+  const resolvedDurMap = buildResolvedStrengthDurationMap(sets, durations);
   let cumulativeDur = 0;
-  for (const d of durations) {
-    if (d.exercise !== activity || d.durationSec <= 0) continue;
-    durByDate.set(d.date, d.durationSec);
-    cumulativeDur += d.durationSec;
+  for (const [key, sec] of resolvedDurMap.entries()) {
+    if (key.endsWith(`:${activity}`)) {
+      cumulativeDur += sec;
+    }
   }
 
-  const sortedDates = Array.from(map.keys()).sort();
+  const sortedDates = Array.from(matchingByDate.keys()).sort();
   const points: ActivityDayPoint[] = [];
   let prevReps: number | null = null;
   let cumulativeReps = 0;
@@ -629,23 +714,29 @@ export function computeActivitySeries(
   let bestDailyDate: string | null = null;
 
   for (const dt of sortedDates) {
-    const entry = map.get(dt)!;
-    const dur = durByDate.get(dt) ?? 0;
-    const delta = prevReps !== null ? entry.reps - prevReps : null;
+    const daySets = (matchingByDate.get(dt) ?? []).sort(
+      (a, b) => a.setNo - b.setNo,
+    );
+    const totalReps = daySets.reduce((acc, item) => acc + item.reps, 0);
+    const allTotal =
+      daySets.length > 0 && daySets.every((item) => item.entryKind === "total");
+    const dur = resolvedDurMap.get(`${dt}:${activity}`) ?? 0;
+    const delta = prevReps !== null ? totalReps - prevReps : null;
     points.push({
       date: dt,
-      value: entry.reps,
-      entryCount: entry.count,
-      isTotalOnly: entry.allTotal,
+      value: totalReps,
+      entryCount: daySets.length,
+      segments: daySets.map((item) => item.reps),
+      isTotalOnly: allTotal,
       durationSec: dur,
       paceSecKm: null,
       deltaFromPrev: delta,
     });
 
-    prevReps = entry.reps;
-    cumulativeReps += entry.reps;
-    if (bestDailyValue === null || entry.reps > bestDailyValue) {
-      bestDailyValue = entry.reps;
+    prevReps = totalReps;
+    cumulativeReps += totalReps;
+    if (bestDailyValue === null || totalReps > bestDailyValue) {
+      bestDailyValue = totalReps;
       bestDailyDate = dt;
     }
   }
@@ -656,6 +747,8 @@ export function computeActivitySeries(
     activeDays: points.length,
     cumulativeValue: cumulativeReps,
     cumulativeDurationSec: cumulativeDur,
+    averageDailyValue:
+      points.length > 0 ? Math.round(cumulativeReps / points.length) : null,
     bestDailyValue,
     bestDailyDate,
     bestSingleSetReps,
@@ -743,14 +836,170 @@ export function pickInitialActivityForDate(
   sets: WorkoutSet[],
   runs: RunningLog[],
 ): ActivityKey {
-  // 1. If any activity is already logged on `date`, pick the first active one in order
   for (const key of ACTIVITY_KEYS) {
     if (key === "run") {
       if (runs.some((r) => r.date === date && r.distanceKm > 0)) return "run";
-    } else if (sets.some((s) => s.date === date && s.exercise === key && s.reps > 0)) {
+    } else if (
+      sets.some((s) => s.date === date && s.exercise === key && s.reps > 0)
+    ) {
       return key;
     }
   }
-  // 2. Default to pushup
   return "pushup";
+}
+
+/**
+ * Returns the user's own most recently logged rep counts for `exercise`
+ * (up to `limit` unique values), falling back gently only on fresh accounts.
+ */
+export function getRecentStrengthSetValues(
+  exercise: StrengthKey,
+  sets: readonly WorkoutSet[],
+  limit = 3,
+): number[] {
+  const normalSets = sets
+    .filter(
+      (s) => s.exercise === exercise && s.reps > 0 && s.entryKind !== "total",
+    )
+    .sort((a, b) =>
+      a.date !== b.date ? (a.date > b.date ? -1 : 1) : b.setNo - a.setNo,
+    );
+
+  const unique: number[] = [];
+  for (const s of normalSets) {
+    if (!unique.includes(s.reps)) {
+      unique.push(s.reps);
+      if (unique.length >= limit) return unique;
+    }
+  }
+
+  for (const fallback of DEFAULT_RECENT_REPS[exercise]) {
+    if (unique.length >= limit) break;
+    if (!unique.includes(fallback)) unique.push(fallback);
+  }
+  return unique;
+}
+
+/**
+ * Picks the 1-tap quick-add rep count for `(date, exercise)`:
+ * today's last normal set -> most recent historical normal set -> gentle default.
+ */
+export function getAdaptiveLastStrengthReps(
+  date: string,
+  exercise: StrengthKey,
+  sets: readonly WorkoutSet[],
+): number {
+  const todayNormal = sets
+    .filter(
+      (s) =>
+        s.date === date &&
+        s.exercise === exercise &&
+        s.reps > 0 &&
+        s.entryKind !== "total",
+    )
+    .sort((a, b) => b.setNo - a.setNo);
+
+  if (todayNormal[0]) {
+    return todayNormal[0].reps;
+  }
+
+  const recent = getRecentStrengthSetValues(exercise, sets, 1);
+  return recent[0] ?? DEFAULT_RECENT_REPS[exercise][0] ?? 20;
+}
+
+/**
+ * Returns the user's own most recently logged running distances (up to `limit` unique values).
+ */
+export function getRecentRunDistancesKm(
+  runs: readonly RunningLog[],
+  limit = 3,
+): number[] {
+  const ordered = [...runs]
+    .filter((r) => r.distanceKm > 0)
+    .sort((a, b) => (a.date !== b.date ? (a.date > b.date ? -1 : 1) : 0));
+
+  const unique: number[] = [];
+  for (const r of ordered) {
+    const val = roundKm(r.distanceKm);
+    if (!unique.includes(val)) {
+      unique.push(val);
+      if (unique.length >= limit) return unique;
+    }
+  }
+
+  for (const fallback of DEFAULT_RECENT_RUN_KM) {
+    if (unique.length >= limit) break;
+    if (!unique.includes(fallback)) unique.push(fallback);
+  }
+  return unique;
+}
+
+export interface RhythmDayCell {
+  date: string;
+  dayNumber: number;
+  activeMovementCount: number; // 0..4
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+export interface RecentRhythmSummary {
+  cells: RhythmDayCell[]; // 28 cells (4 Monday-first weeks)
+  activeDaysCount: number;
+  trackedDaysCount: number;
+}
+
+/**
+ * Builds a Monday-aligned 4-week (28-day) rhythm heatmap ending on the current week.
+ */
+export function computeRecentRhythmGrid(
+  todayIso: string,
+  sets: readonly WorkoutSet[],
+  runs: readonly RunningLog[],
+  weeks = 4,
+): RecentRhythmSummary {
+  const byDateMovements = new Map<string, Set<ActivityKey>>();
+  for (const s of sets) {
+    if (s.reps <= 0) continue;
+    const setForDay = byDateMovements.get(s.date) ?? new Set<ActivityKey>();
+    setForDay.add(s.exercise);
+    byDateMovements.set(s.date, setForDay);
+  }
+  for (const r of runs) {
+    if (r.distanceKm <= 0) continue;
+    const setForDay = byDateMovements.get(r.date) ?? new Set<ActivityKey>();
+    setForDay.add("run");
+    byDateMovements.set(r.date, setForDay);
+  }
+
+  const currentMonday = getMondayOfWeek(todayIso);
+  const startMonday = addCalendarDays(currentMonday, -(weeks - 1) * 7);
+  const totalCells = weeks * 7;
+
+  const cells: RhythmDayCell[] = [];
+  let activeDaysCount = 0;
+  let trackedDaysCount = 0;
+
+  for (let i = 0; i < totalCells; i += 1) {
+    const dt = addCalendarDays(startMonday, i);
+    const dayNum = Number(dt.slice(8, 10));
+    const count = byDateMovements.get(dt)?.size ?? 0;
+    const isFuture = dt > todayIso;
+    if (!isFuture) {
+      trackedDaysCount += 1;
+      if (count > 0) activeDaysCount += 1;
+    }
+    cells.push({
+      date: dt,
+      dayNumber: dayNum,
+      activeMovementCount: count,
+      isToday: dt === todayIso,
+      isFuture,
+    });
+  }
+
+  return {
+    cells,
+    activeDaysCount,
+    trackedDaysCount,
+  };
 }

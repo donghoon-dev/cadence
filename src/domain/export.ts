@@ -1,5 +1,9 @@
 import { formatDuration, formatPace } from "./date";
-import { summarizeRunDay, summarizeStrengthDay } from "./stats";
+import {
+  computeActivitySeries,
+  summarizeRunDay,
+  summarizeStrengthDay,
+} from "./stats";
 import {
   ACTIVITY_META,
   type ExerciseDuration,
@@ -111,15 +115,12 @@ export function exportSummaryMarkdown(
   ];
 
   for (const ex of STRENGTH_KEYS) {
-    const exSets = sets.filter((s) => s.exercise === ex && s.reps > 0);
-    const totalReps = exSets.reduce((acc, s) => acc + s.reps, 0);
-    const activeDays = new Set(exSets.map((s) => s.date)).size;
-    const totalDur = durations
-      .filter((d) => d.exercise === ex)
-      .reduce((acc, d) => acc + d.durationSec, 0);
+    const series = computeActivitySeries(ex, sets, durations, runs);
     lines.push(
-      `- **${ACTIVITY_META[ex].label}**: 총 ${totalReps.toLocaleString()}개 (${activeDays}일${
-        totalDur > 0 ? ` · ${formatDuration(totalDur)}` : ""
+      `- **${ACTIVITY_META[ex].label}**: 총 ${series.cumulativeValue.toLocaleString()}개 (${series.activeDays}일${
+        series.cumulativeDurationSec > 0
+          ? ` · ${formatDuration(series.cumulativeDurationSec)}`
+          : ""
       })`,
     );
   }

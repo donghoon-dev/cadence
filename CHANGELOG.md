@@ -2,6 +2,15 @@
 
 All notable changes to **Cadence** are documented here.
 
+## [0.7.0] — 2026-12-10
+
+### Added
+- **Set-Linked Stopwatch & Automatic Duration Summation (`elapsedSec` / `workout_sets.hold_sec`)**: Timing an individual set now attaches the measured seconds directly to that set row on commit, automatically stops/resets the stopwatch for the next set, and sums measured set times into daily, weekly, series, and export durations without requiring any database schema migration.
+- **Graphic Results & Growth Studio (`/history`)**: Added horizontal `이번 주 vs 지난주` comparison tracks with dashed last-week baseline markers, an interactive 4-week (`28-day`) consistency rhythm heatmap, a dashed personal-average line on the 10-session trend chart, and per-date proportional segmented set strata bars.
+
+### Changed
+- **Spatial 2×2 Bento Home → Full-Screen Focus Poster (`/today`)**: Replaced the permanent bottom button grid and top tab bar with an edge-to-edge 2×2 living Bento Home (showing all 4 staples, mini previous-day threshold bars, and 1-tap `+N` adaptive badges) that zooms into a clutter-free full-screen Focus Poster with a 1-tap adaptive repeat pill and a Toss-style pure 3×4 numeric keypad sheet + personal recent chips.
+
 ## [0.6.0] — 2026-12-08
 
 ### Added

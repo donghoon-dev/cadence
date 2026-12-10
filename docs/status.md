@@ -1,10 +1,10 @@
 # Current Status & Next Steps
 
-- **Last Updated**: 2026-12-08
-- **Current Version**: **`v0.6.0` (Per-Set Timestamps, Unified Composer Dock & High-Emphasis Visual Hierarchy)**
+- **Last Updated**: 2026-12-10
+- **Current Version**: **`v0.7.0` (Spatial 2×2 Bento → Full-Screen Focus, Set-Linked Stopwatch & Graphic History Studio)**
 - **Production URL**: **https://cadence-coral-eta.vercel.app** (`main` push → Vercel `icn1` Seoul auto-deploy)
 - **Repository**: **https://github.com/donghoon-dev/cadence**
-- **Current Phase**: **`v0.6.0` Verified Locally (Pending Push Approval)** — Preserved and surfaced per-set & per-run `HH:mm` clock timestamps in the Stopwatch Lap list without any DB migration, and executed a full UI/UX declutter pass: unified sculptural composer dock with flat tonal keys, promoted 1-tap repeat into the primary CTA, removed duplicate hero/utility pills, sharpened `#156346`/`#4ec492` accent contrast and semibold hero numerals, and replaced repetitive `/history` `열기` pills with full-row chevron links.
+- **Current Phase**: **`v0.7.0` Verified Locally** — Reimagined `/today` around a spatial 2×2 Living Bento Home (4 staples at a glance with adaptive 1-tap `+N` badges and mini previous-day baseline bars) zooming into a button-free Full-Screen Focus Poster with a Toss-style pure 3×4 numeric keypad sheet + personal recent values; linked the stopwatch directly to individual sets (`elapsedSec` persisted in `cadence.workout_sets.hold_sec` and auto-summed into daily/weekly totals); and upgraded `/history` into a visual Growth Studio (`이번 주 vs 지난주` baseline bars, 28-day rhythm heatmap, personal-average trend line, and per-day segmented set strata bars).
 
 ---
 
@@ -46,6 +46,11 @@
 ### `v0.6.0` — Per-Set Timestamps, Unified Composer Dock & Visual Hierarchy Pass (2026-12-08)
 - [x] **Per-Set & Per-Run Timestamps (`createdAt`)**: Added optional `createdAt` to `WorkoutSet` & `RunningLog`, stamped & preserved original timestamps across local edits and Supabase `workout_sets.created_at` / `running_logs.created_at` (zero DB migration), and added `formatClockTime()` (`HH:mm`) displayed cleanly in aligned Stopwatch Lap columns.
 - [x] **Decluttered `/today` & `/history` Visual Hierarchy**: Consolidated bottom dock into one sculptural surface with flat tonal quick-add keys, promoted 1-tap previous-set repeat into the primary CTA (`+{N} 기록`), removed duplicate hero/stopwatch pills and 6 repetitive `/history` `열기` pills, upgraded botanical emerald accent contrast (`#156346` light / `#4ec492` dark), and strengthened semibold hero/KPI typography & chart bar contrast (`cadence-shell-v7`).
+
+### `v0.7.0` — Spatial 2×2 Bento → Focus Poster, Set-Linked Stopwatch & Visual History Studio (2026-12-10)
+- [x] **Spatial `/today` (`C → A`) & Toss Pure Keypad (`src/components/today/today-view.tsx`)**: Replaced permanent `+5/+10/+20/+50` button docks and top movement tabs with a 2×2 Living Bento Home (adaptive 1-tap `+N` quick-stamp + mini previous-day baseline bar) zooming into a full-screen Focus Poster with segmented set strata bar, 1-tap adaptive repeat, and a pure 3×4 numeric keypad bottom sheet with personal recent values (`getRecentStrengthSetValues`, `getRecentRunDistancesKm`).
+- [x] **Set-Linked Stopwatch (`src/domain/types.ts`, `src/domain/stats.ts`, `src/server/workout-actions.ts`)**: Connected `이번 세트 시간 재기` directly to individual sets (`elapsedSec` persisted via existing `cadence.workout_sets.hold_sec` `smallint` column with zero DB migration), auto-stopping on set commit and summing automatically across daily, weekly, series, and exported durations.
+- [x] **Visual Results & Growth Studio (`src/components/history/history-view.tsx`)**: Added `이번 주 vs 지난주` dashed-baseline comparison tracks, interactive 4-week (`28-day`) rhythm heatmap (`computeRecentRhythmGrid`), personal-average dashed baseline on 10-session trend charts, and proportional per-date segmented set strata bars (`cadence-shell-v8`).
 
 ---
 

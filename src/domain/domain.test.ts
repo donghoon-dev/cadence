@@ -6,6 +6,7 @@ import {
   addCalendarDays,
   calculatePaceSecPerKm,
   computeActivitySeries,
+  computeRecentRhythmGrid,
   computeRunDelta,
   computeStrengthDelta,
   computeWeekStrip,
@@ -17,11 +18,14 @@ import {
   formatDurationCompact,
   formatPace,
   formatPaceDelta,
+  getAdaptiveLastStrengthReps,
   getMondayOfWeek,
   getMonthCalendarGrid,
+  getRecentStrengthSetValues,
   normalizeStrengthKey,
   pickInitialActivityForDate,
   summarizeDateOverview,
+  summarizeStrengthDay,
 } from "./index";
 
 describe("date & pace utilities", () => {
@@ -338,5 +342,66 @@ describe("cumulative strength & running delta engine", () => {
     expect(formatClockTime(null)).toBeNull();
     expect(formatClockTime(undefined)).toBeNull();
     expect(formatClockTime("not-a-date")).toBeNull();
+  });
+
+  it("sums per-set stopwatch elapsedSec automatically into daily, weekly, and series durations", () => {
+    const timedSets: WorkoutSet[] = [
+      {
+        id: "ts1",
+        sessionId: "sess-t",
+        date: "2026-12-10",
+        exercise: "pushup",
+        setNo: 1,
+        reps: 20,
+        entryKind: "set",
+        elapsedSec: 40,
+      },
+      {
+        id: "ts2",
+        sessionId: "sess-t",
+        date: "2026-12-10",
+        exercise: "pushup",
+        setNo: 2,
+        reps: 25,
+        entryKind: "set",
+        elapsedSec: 53,
+      },
+      {
+        id: "ts3",
+        sessionId: "sess-t",
+        date: "2026-12-10",
+        exercise: "pushup",
+        setNo: 3,
+        reps: 20,
+        entryKind: "set",
+        elapsedSec: null,
+      },
+    ];
+
+    const day = summarizeStrengthDay("2026-12-10", "pushup", timedSets, []);
+    expect(day.totalReps).toBe(65);
+    expect(day.timedSetCount).toBe(2);
+    expect(day.timedSetsSec).toBe(93);
+    expect(day.durationSec).toBe(93);
+
+    const weekly = computeWeeklyComparison("2026-12-10", timedSets, [], []);
+    expect(weekly.thisWeekTotalDurationSec).toBe(93);
+
+    const series = computeActivitySeries("pushup", timedSets, [], []);
+    expect(series.cumulativeDurationSec).toBe(93);
+    expect(series.averageDailyValue).toBe(65);
+    expect(series.pointsChronological[0]?.segments).toEqual([20, 25, 20]);
+  });
+
+  it("derives adaptive recent rep values and 28-day rhythm cells cleanly", () => {
+    const recents = getRecentStrengthSetValues("pushup", sampleSets, 3);
+    expect(recents).toEqual([15, 20, 25]);
+    expect(getAdaptiveLastStrengthReps("2026-12-10", "pushup", sampleSets)).toBe(
+      15,
+    );
+
+    const rhythm = computeRecentRhythmGrid("2026-12-02", sampleSets, sampleRuns);
+    expect(rhythm.cells).toHaveLength(28);
+    expect(rhythm.activeDaysCount).toBe(4);
   });
 });

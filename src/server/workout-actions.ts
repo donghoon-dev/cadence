@@ -143,6 +143,12 @@ export async function loadAndBootstrapCloudDataAction(): Promise<LoadedCloudData
         setNo: Number(row.set_no),
         reps,
         entryKind: row.variation === "total" ? "total" : "set",
+        elapsedSec:
+          row.hold_sec !== null &&
+          row.hold_sec !== undefined &&
+          Number(row.hold_sec) > 0
+            ? Math.min(32767, Math.round(Number(row.hold_sec)))
+            : null,
         createdAt: row.created_at ? String(row.created_at) : null,
       },
     ];
@@ -299,7 +305,10 @@ export async function replaceExerciseSetsForDateCloudAction(params: {
       variation: s.entryKind === "total" ? "total" : "standard",
       set_no: idx + 1,
       reps: s.reps,
-      hold_sec: null,
+      hold_sec:
+        s.elapsedSec && s.elapsedSec > 0
+          ? Math.min(32767, Math.round(s.elapsedSec))
+          : null,
       form_issue: false,
       ...(s.createdAt ? { created_at: s.createdAt } : {}),
     })),

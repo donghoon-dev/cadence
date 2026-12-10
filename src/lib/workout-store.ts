@@ -186,6 +186,7 @@ function parseStoredSnapshot(raw: string): WorkoutDataSnapshot | null {
       const ex = normalizeStrengthKey(String(rec.exercise ?? ""));
       const reps = Number(rec.reps ?? 0);
       if (!ex || !Number.isFinite(reps) || reps <= 0) return [];
+      const rawElapsed = Number(rec.elapsedSec ?? 0);
       const res = workoutSetSchema.safeParse({
         id: String(rec.id ?? makeId()),
         sessionId: String(rec.sessionId ?? "local-session"),
@@ -194,6 +195,10 @@ function parseStoredSnapshot(raw: string): WorkoutDataSnapshot | null {
         setNo: Number(rec.setNo ?? 1),
         reps: Math.round(reps),
         entryKind: rec.entryKind === "total" ? "total" : "set",
+        elapsedSec:
+          Number.isFinite(rawElapsed) && rawElapsed > 0
+            ? Math.min(32767, Math.round(rawElapsed))
+            : null,
         createdAt: typeof rec.createdAt === "string" ? rec.createdAt : null,
       });
       return res.success ? [res.data] : [];
@@ -801,6 +806,7 @@ function commitExerciseSetsForDate(
     id: string;
     reps: number;
     entryKind: WorkoutEntryKind;
+    elapsedSec?: number | null;
     createdAt?: string | null;
   }>,
 ): void {
@@ -820,6 +826,10 @@ function commitExerciseSetsForDate(
       setNo: idx + 1,
       reps: Math.max(1, Math.min(5000, Math.round(s.reps))),
       entryKind: s.entryKind,
+      elapsedSec:
+        s.elapsedSec && s.elapsedSec > 0
+          ? Math.min(32767, Math.round(s.elapsedSec))
+          : null,
       createdAt: s.createdAt ?? null,
     }));
 
@@ -856,9 +866,15 @@ export function appendStrengthSet(
   date: string,
   exercise: StrengthKey,
   reps: number,
+  elapsedSec?: number | null,
 ): void {
   const clamped = Math.max(1, Math.min(5000, Math.round(reps)));
   if (!Number.isFinite(clamped) || clamped <= 0) return;
+
+  const cleanElapsed =
+    elapsedSec && Number.isFinite(elapsedSec) && elapsedSec > 0
+      ? Math.min(32767, Math.round(elapsedSec))
+      : null;
 
   const current = readSnapshot();
   const existing = current.sets
@@ -868,6 +884,7 @@ export function appendStrengthSet(
       id: s.id,
       reps: s.reps,
       entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+      elapsedSec: s.elapsedSec ?? null,
       createdAt: s.createdAt ?? null,
     }));
 
@@ -877,6 +894,7 @@ export function appendStrengthSet(
       id: makeId(),
       reps: clamped,
       entryKind: "set",
+      elapsedSec: cleanElapsed,
       createdAt: new Date().toISOString(),
     },
   ]);
@@ -898,6 +916,7 @@ export function setStrengthDailyTotal(
       id: makeId(),
       reps: clamped,
       entryKind: "total",
+      elapsedSec: null,
       createdAt: new Date().toISOString(),
     },
   ]);
@@ -908,6 +927,7 @@ export function updateStrengthSetReps(
   exercise: StrengthKey,
   setId: string,
   nextReps: number,
+  nextElapsedSec?: number | null,
 ): void {
   const current = readSnapshot();
   const existing = current.sets
@@ -923,6 +943,7 @@ export function updateStrengthSetReps(
             id: s.id,
             reps: s.reps,
             entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+            elapsedSec: s.elapsedSec ?? null,
             createdAt: s.createdAt ?? null,
           }))
       : existing.map((s) =>
@@ -931,12 +952,19 @@ export function updateStrengthSetReps(
                 id: s.id,
                 reps: Math.min(5000, rounded),
                 entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+                elapsedSec:
+                  nextElapsedSec === undefined
+                    ? (s.elapsedSec ?? null)
+                    : nextElapsedSec && nextElapsedSec > 0
+                      ? Math.min(32767, Math.round(nextElapsedSec))
+                      : null,
                 createdAt: s.createdAt ?? null,
               }
             : {
                 id: s.id,
                 reps: s.reps,
                 entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+                elapsedSec: s.elapsedSec ?? null,
                 createdAt: s.createdAt ?? null,
               },
         );
@@ -964,6 +992,7 @@ export function removeStrengthSet(
       id: s.id,
       reps: s.reps,
       entryKind: s.entryKind ?? ("set" as WorkoutEntryKind),
+      elapsedSec: s.elapsedSec ?? null,
       createdAt: s.createdAt ?? null,
     }));
 

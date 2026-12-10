@@ -21,8 +21,10 @@ import {
   formatPace,
   formatPaceDelta,
   formatShortMonthDay,
+  getAdaptiveLastStrengthReps,
+  getRecentRunDistancesKm,
+  getRecentStrengthSetValues,
   isoDateSchema,
-  pickInitialActivityForDate,
   summarizeRunDay,
   summarizeStrengthDay,
   toIsoDate,
@@ -44,30 +46,44 @@ import { RestTimerBar, type RestTimerState } from "./rest-timer-bar";
 const AUTO_REST_PREF_KEY = "cadence:auto-rest:v1";
 const QUICK_DURATION_MINUTES = [5, 10, 15, 30] as const;
 
-const SHORT_ACTIVITY_LABELS: Record<ActivityKey, string> = {
-  pushup: "팔굽",
-  squat: "스쿼트",
-  pullup: "풀업",
-  run: "달리기",
-};
+type StrengthKeypadMode = "set" | "total";
 
-type StrengthInputMode = "set" | "total";
-type OptionalTool = "stopwatch" | "rest" | "runTime" | "runMemo" | null;
-
-interface ActiveStopwatch {
+interface SetStopwatchState {
   date: string;
   exercise: StrengthKey;
-  bonusSec: number;
+  elapsedSec: number;
+  running: boolean;
 }
 
 function hapticTap(ms = 8): void {
-  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+  if (
+    typeof navigator !== "undefined" &&
+    typeof navigator.vibrate === "function"
+  ) {
     try {
       navigator.vibrate(ms);
     } catch {
       // Ignore unsupported haptic calls.
     }
   }
+}
+
+function ClockIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5v4.5l2.8 1.7" />
+    </svg>
+  );
 }
 
 export function TodayView() {
@@ -95,33 +111,29 @@ export function TodayView() {
       ? overrideDate.date
       : (validQueryDate ?? todayIso);
 
-  const [manualActivity, setManualActivity] = useState<{
-    forDate: string;
-    key: ActivityKey;
+  // Spatial Level: null = Level 1 (C: 2x2 Bento Home), ActivityKey = Level 2 (A: Full-Screen Focus)
+  const [focusState, setFocusState] = useState<{
+    baseQueryKey: string;
+    focused: ActivityKey | null;
   } | null>(null);
 
-  const selectedActivity: ActivityKey =
-    manualActivity?.forDate === selectedDate
-      ? manualActivity.key
-      : validQueryActivity &&
-          (!overrideDate || overrideDate.date === validQueryDate)
-        ? validQueryActivity
-        : pickInitialActivityForDate(
-            selectedDate,
-            store.sets,
-            store.runningLogs,
-          );
+  const queryKey = `${validQueryDate ?? ""}:${validQueryActivity ?? ""}`;
+  const focusedActivity: ActivityKey | null =
+    focusState && focusState.baseQueryKey === queryKey
+      ? focusState.focused
+      : validQueryActivity;
 
-  const activeActivityIndex = Math.max(
-    0,
-    ACTIVITY_KEYS.indexOf(selectedActivity),
-  );
-
-  // Collapsible week strip + date jumper
   const [weekDrawerOpen, setWeekDrawerOpen] = useState(false);
 
-  // Single collapsible utility drawer above thumb composer
-  const [openTool, setOpenTool] = useState<OptionalTool>(null);
+  // Keypad Bottom Sheet state (Toss-style pure numeric keypad)
+  const [keypadOpen, setKeypadOpen] = useState(false);
+  const [keypadMode, setKeypadMode] = useState<StrengthKeypadMode>("set");
+  const [keypadInput, setKeypadInput] = useState("");
+
+  // Optional Timer / Manual Total Time utility sheet
+  const [timerSheetOpen, setTimerSheetOpen] = useState(false);
+  const [durationMinInput, setDurationMinInput] = useState("");
+  const [durationSecInput, setDurationSecInput] = useState("");
 
   // Rest countdown bar state
   const [restTimer, setRestTimer] = useState<RestTimerState | null>(null);
@@ -134,29 +146,15 @@ export function TodayView() {
     }
   });
 
-  // Live strength workout stopwatch
-  const [stopwatch, setStopwatch] = useState<ActiveStopwatch | null>(null);
+  // Set-linked stopwatch: measures the active set and attaches `elapsedSec` on commit
+  const [setWatch, setSetWatch] = useState<SetStopwatchState | null>(null);
 
-  // Strength mode ("set" vs "total") and composer drafts
-  const [modeOverride, setModeOverride] = useState<{
-    contextKey: string;
-    mode: StrengthInputMode;
-  } | null>(null);
-  const [setDraftInput, setSetDraftInput] = useState("");
-  const [totalDraftState, setTotalDraftState] = useState<{
-    contextKey: string;
-    value: string;
-  } | null>(null);
+  // Inline set edit state
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const [editingSetRepsInput, setEditingSetRepsInput] = useState("");
 
-  // Manual duration inputs inside stopwatch drawer
-  const [durationMinInput, setDurationMinInput] = useState("");
-  const [durationSecInput, setDurationSecInput] = useState("");
-
-  // Running form & optional run stopwatch states
+  // Running keypad & optional run stopwatch states
   const [editingRunId, setEditingRunId] = useState<string | null>(null);
-  const [runDistanceInput, setRunDistanceInput] = useState("");
   const [runMinInput, setRunMinInput] = useState("");
   const [runSecInput, setRunSecInput] = useState("");
   const [runNotesInput, setRunNotesInput] = useState("");
@@ -164,17 +162,20 @@ export function TodayView() {
   const [runWatchRunning, setRunWatchRunning] = useState(false);
   const [runWatchSec, setRunWatchSec] = useState(0);
 
-  const wakeLocked = useWakeLock(stopwatch !== null || runWatchRunning);
+  const isAnyWatchRunning = Boolean(setWatch?.running) || runWatchRunning;
+  useWakeLock(isAnyWatchRunning);
 
   useEffect(() => {
-    if (!stopwatch) return;
+    if (!setWatch?.running) return;
     const id = window.setInterval(() => {
-      setStopwatch((prev) =>
-        prev ? { ...prev, bonusSec: prev.bonusSec + 1 } : null,
+      setSetWatch((prev) =>
+        prev && prev.running
+          ? { ...prev, elapsedSec: prev.elapsedSec + 1 }
+          : prev,
       );
     }, 1000);
     return () => window.clearInterval(id);
-  }, [stopwatch]);
+  }, [setWatch?.running]);
 
   useEffect(() => {
     if (!runWatchRunning) return;
@@ -184,65 +185,24 @@ export function TodayView() {
     return () => window.clearInterval(id);
   }, [runWatchRunning]);
 
-  function flushStopwatchIfRunning() {
-    if (!stopwatch) return;
-    if (stopwatch.bonusSec > 0) {
-      const existing =
-        store.durations.find(
-          (d) =>
-            d.date === stopwatch.date && d.exercise === stopwatch.exercise,
-        )?.durationSec ?? 0;
-      saveExerciseDuration(
-        stopwatch.date,
-        stopwatch.exercise,
-        existing + stopwatch.bonusSec,
-      );
-    }
-    setStopwatch(null);
-  }
-
-  // Persist running stopwatch progress without pausing it when logging a set
-  function checkpointStopwatchFor(date: string, exercise: StrengthKey) {
-    if (
-      !stopwatch ||
-      stopwatch.date !== date ||
-      stopwatch.exercise !== exercise ||
-      stopwatch.bonusSec <= 0
-    ) {
-      return;
-    }
-    const existing =
-      store.durations.find((d) => d.date === date && d.exercise === exercise)
-        ?.durationSec ?? 0;
-    saveExerciseDuration(date, exercise, existing + stopwatch.bonusSec);
-    setStopwatch({ date, exercise, bonusSec: 0 });
+  function setFocused(next: ActivityKey | null) {
+    setFocusState({ baseQueryKey: queryKey, focused: next });
+    setKeypadOpen(false);
+    setTimerSheetOpen(false);
+    setEditingSetId(null);
+    setRunFormError(null);
   }
 
   function handleSelectDate(nextDate: string) {
     if (!isoDateSchema.safeParse(nextDate).success) return;
-    flushStopwatchIfRunning();
+    setSetWatch((prev) => (prev ? { ...prev, running: false } : null));
     setOverrideDate({ baseQuery: validQueryDate, date: nextDate });
     setWeekDrawerOpen(false);
-    setOpenTool(null);
-    setSetDraftInput("");
-    setTotalDraftState(null);
+    setKeypadOpen(false);
+    setTimerSheetOpen(false);
     setEditingSetId(null);
     setEditingRunId(null);
     setRunFormError(null);
-  }
-
-  function handleSelectActivity(key: ActivityKey) {
-    hapticTap(6);
-    if (key !== selectedActivity) {
-      flushStopwatchIfRunning();
-      setOpenTool(null);
-      setSetDraftInput("");
-      setTotalDraftState(null);
-      setEditingSetId(null);
-      setEditingRunId(null);
-      setRunFormError(null);
-    }
-    setManualActivity({ forDate: selectedDate, key });
   }
 
   function toggleAutoRest() {
@@ -265,133 +225,149 @@ export function TodayView() {
       durationSec: seconds,
       label,
     }));
-    setOpenTool(null);
+    setTimerSheetOpen(false);
   }
 
-  function commitSetReps(exercise: StrengthKey, reps: number) {
+  function getActiveSetWatchSec(exercise: StrengthKey): number {
+    if (
+      setWatch &&
+      setWatch.date === selectedDate &&
+      setWatch.exercise === exercise &&
+      setWatch.elapsedSec > 0
+    ) {
+      return setWatch.elapsedSec;
+    }
+    return 0;
+  }
+
+  function toggleSetStopwatch(exercise: StrengthKey) {
+    hapticTap(10);
+    setSetWatch((prev) => {
+      if (prev && prev.date === selectedDate && prev.exercise === exercise) {
+        return { ...prev, running: !prev.running };
+      }
+      return {
+        date: selectedDate,
+        exercise,
+        elapsedSec: 0,
+        running: true,
+      };
+    });
+  }
+
+  function cancelSetStopwatch() {
+    hapticTap(8);
+    setSetWatch(null);
+  }
+
+  function commitStrengthSet(exercise: StrengthKey, reps: number) {
     if (!Number.isFinite(reps) || reps < 1) return;
     hapticTap(14);
-    checkpointStopwatchFor(selectedDate, exercise);
-    appendStrengthSet(selectedDate, exercise, Math.round(reps));
-    setSetDraftInput("");
+    const measuredSec = getActiveSetWatchSec(exercise);
+    appendStrengthSet(
+      selectedDate,
+      exercise,
+      Math.round(reps),
+      measuredSec > 0 ? measuredSec : null,
+    );
+    if (
+      setWatch &&
+      setWatch.date === selectedDate &&
+      setWatch.exercise === exercise
+    ) {
+      setSetWatch(null);
+    }
+    setKeypadInput("");
+    setKeypadOpen(false);
     setEditingSetId(null);
+
     if (autoRestEnabled) {
       const meta = ACTIVITY_META[exercise];
       startRestCountdown(meta.defaultRestSec, `${meta.label} 휴식`);
     }
   }
 
-  function adjustSetDraft(delta: number) {
-    hapticTap(6);
-    const current = Math.max(0, Math.round(Number(setDraftInput) || 0));
-    const next = Math.max(0, Math.min(5000, current + delta));
-    setSetDraftInput(next > 0 ? String(next) : "");
+  function commitStrengthTotal(exercise: StrengthKey, totalReps: number) {
+    hapticTap(14);
+    setStrengthDailyTotal(selectedDate, exercise, Math.round(totalReps));
+    setSetWatch(null);
+    setKeypadInput("");
+    setKeypadOpen(false);
+    setEditingSetId(null);
   }
 
-  function adjustTotalDraft(
-    contextKey: string,
-    currentVal: number,
-    delta: number,
+  function openStrengthKeypad(
+    exercise: StrengthKey,
+    initialMode: StrengthKeypadMode = "set",
   ) {
-    hapticTap(6);
-    const next = Math.max(0, Math.min(5000, currentVal + delta));
-    setTotalDraftState({
-      contextKey,
-      value: next > 0 ? String(next) : "",
-    });
+    hapticTap(8);
+    const summary = summarizeStrengthDay(
+      selectedDate,
+      exercise,
+      store.sets,
+      store.durations,
+    );
+    setKeypadMode(initialMode);
+    setKeypadInput(
+      initialMode === "total" && summary.totalReps > 0
+        ? String(summary.totalReps)
+        : "",
+    );
+    setKeypadOpen(true);
   }
 
-  function toggleStrengthStopwatch(exercise: StrengthKey) {
-    hapticTap(10);
-    if (
-      stopwatch &&
-      stopwatch.date === selectedDate &&
-      stopwatch.exercise === exercise
-    ) {
-      flushStopwatchIfRunning();
-      return;
-    }
-    flushStopwatchIfRunning();
-    setStopwatch({ date: selectedDate, exercise, bonusSec: 0 });
-  }
-
-  function addQuickMinutes(exercise: StrengthKey, minutes: number) {
-    hapticTap(6);
-    const existing =
-      store.durations.find(
-        (d) => d.date === selectedDate && d.exercise === exercise,
-      )?.durationSec ?? 0;
-    const isRunningHere =
-      stopwatch !== null &&
-      stopwatch.date === selectedDate &&
-      stopwatch.exercise === exercise;
-    const nextTotal =
-      existing + (isRunningHere ? stopwatch.bonusSec : 0) + minutes * 60;
-    saveExerciseDuration(selectedDate, exercise, nextTotal);
-    if (isRunningHere) {
-      setStopwatch({ date: selectedDate, exercise, bonusSec: 0 });
-    }
-    const mins = Math.floor(nextTotal / 60);
-    const secs = nextTotal % 60;
-    setDurationMinInput(mins > 0 ? String(mins) : "");
-    setDurationSecInput(secs > 0 ? String(secs) : "");
-  }
-
-  function handleSaveManualDuration(exercise: StrengthKey) {
-    hapticTap(10);
-    flushStopwatchIfRunning();
-    const mins = Math.max(0, Number(durationMinInput || "0"));
-    const secs = Math.max(0, Number(durationSecInput || "0"));
-    if (!Number.isFinite(mins) || !Number.isFinite(secs)) return;
-    const total = Math.round(mins * 60 + secs);
-    saveExerciseDuration(selectedDate, exercise, total);
-    setOpenTool(null);
-  }
-
-  function openStopwatchDrawer(currentSec: number) {
-    hapticTap(6);
-    if (openTool === "stopwatch") {
-      setOpenTool(null);
-      return;
-    }
-    const mins = Math.floor(currentSec / 60);
-    const secs = currentSec % 60;
-    setDurationMinInput(mins > 0 ? String(mins) : "");
-    setDurationSecInput(secs > 0 ? String(secs) : "");
-    setOpenTool("stopwatch");
-  }
-
-  function startEditRun(run: RunningLog) {
-    hapticTap(6);
-    if (editingRunId === run.id) {
-      resetRunForm();
-      return;
-    }
-    setEditingRunId(run.id);
-    setRunDistanceInput(String(run.distanceKm));
-    if (run.durationSec > 0) {
-      setRunMinInput(String(Math.floor(run.durationSec / 60)));
-      setRunSecInput(String(run.durationSec % 60).padStart(2, "0"));
+  function openRunKeypad(existing?: RunningLog) {
+    hapticTap(8);
+    setRunFormError(null);
+    if (existing) {
+      setEditingRunId(existing.id);
+      setKeypadInput(String(existing.distanceKm));
+      if (existing.durationSec > 0) {
+        setRunMinInput(String(Math.floor(existing.durationSec / 60)));
+        setRunSecInput(String(existing.durationSec % 60).padStart(2, "0"));
+      } else {
+        setRunMinInput("");
+        setRunSecInput("");
+      }
+      setRunNotesInput(existing.notes ?? "");
     } else {
+      setEditingRunId(null);
+      setKeypadInput("");
       setRunMinInput("");
       setRunSecInput("");
+      setRunNotesInput("");
     }
-    setRunNotesInput(run.notes ?? "");
-    setRunFormError(null);
-    if (run.durationSec > 0) {
-      setOpenTool("runTime");
-    } else if (run.notes) {
-      setOpenTool("runMemo");
-    }
+    setKeypadOpen(true);
   }
 
-  function resetRunForm() {
-    setEditingRunId(null);
-    setRunDistanceInput("");
-    setRunMinInput("");
-    setRunSecInput("");
-    setRunNotesInput("");
-    setRunFormError(null);
+  function handleTapKeypadKey(key: string, allowDecimal: boolean) {
+    hapticTap(6);
+    if (key === "⌫") {
+      setKeypadInput((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (key === ".") {
+      if (!allowDecimal) return;
+      setKeypadInput((prev) => {
+        if (prev.includes(".")) return prev;
+        return (prev || "0") + ".";
+      });
+      return;
+    }
+
+    setKeypadInput((prev) => {
+      const candidate = (prev + key).replace(/^0+(\d)/, "$1");
+      if (allowDecimal) {
+        const parts = candidate.split(".");
+        if (parts[1] && parts[1].length > 2) return prev;
+        const num = Number(candidate);
+        if (Number.isFinite(num) && num <= 100) return candidate;
+        return prev;
+      }
+      const num = Number(candidate);
+      if (Number.isFinite(num) && num <= 5000) return candidate;
+      return prev;
+    });
   }
 
   function handleApplyRunStopwatch() {
@@ -405,9 +381,9 @@ export function TodayView() {
     }
   }
 
-  function handleSubmitRun(e: React.FormEvent) {
-    e.preventDefault();
-    const km = Number(runDistanceInput);
+  function handleCommitRun(distanceOverride?: number) {
+    const km =
+      distanceOverride !== undefined ? distanceOverride : Number(keypadInput);
     const hasDurationInput =
       runMinInput.trim() !== "" || runSecInput.trim() !== "";
     const mins = Number(runMinInput || "0");
@@ -443,8 +419,51 @@ export function TodayView() {
 
     setRunWatchRunning(false);
     setRunWatchSec(0);
-    setOpenTool(null);
-    resetRunForm();
+    setEditingRunId(null);
+    setKeypadInput("");
+    setRunMinInput("");
+    setRunSecInput("");
+    setRunNotesInput("");
+    setRunFormError(null);
+    setKeypadOpen(false);
+  }
+
+  function openManualDurationSheet(currentSec: number) {
+    hapticTap(8);
+    if (currentSec > 0) {
+      const mins = Math.floor(currentSec / 60);
+      const secs = currentSec % 60;
+      setDurationMinInput(mins > 0 ? String(mins) : "");
+      setDurationSecInput(secs > 0 ? String(secs) : "");
+    } else {
+      setDurationMinInput("");
+      setDurationSecInput("");
+    }
+    setTimerSheetOpen(true);
+  }
+
+  function handleSaveManualDuration(exercise: StrengthKey) {
+    hapticTap(10);
+    const mins = Math.max(0, Number(durationMinInput || "0"));
+    const secs = Math.max(0, Number(durationSecInput || "0"));
+    if (!Number.isFinite(mins) || !Number.isFinite(secs)) return;
+    const total = Math.round(mins * 60 + secs);
+    saveExerciseDuration(selectedDate, exercise, total);
+    setTimerSheetOpen(false);
+  }
+
+  function addQuickManualMinutes(
+    exercise: StrengthKey,
+    currentSec: number,
+    minutes: number,
+  ) {
+    hapticTap(8);
+    const nextTotal = currentSec + minutes * 60;
+    saveExerciseDuration(selectedDate, exercise, nextTotal);
+    const mins = Math.floor(nextTotal / 60);
+    const secs = nextTotal % 60;
+    setDurationMinInput(mins > 0 ? String(mins) : "");
+    setDurationSecInput(secs > 0 ? String(secs) : "");
   }
 
   const weekStrip = computeWeekStrip(
@@ -454,253 +473,669 @@ export function TodayView() {
     store.runningLogs,
   );
 
-  const pushupDelta = computeStrengthDelta(
+  const pushupSummary = summarizeStrengthDay(
     selectedDate,
     "pushup",
     store.sets,
     store.durations,
   );
-  const squatDelta = computeStrengthDelta(
+  const squatSummary = summarizeStrengthDay(
     selectedDate,
     "squat",
     store.sets,
     store.durations,
   );
-  const pullupDelta = computeStrengthDelta(
+  const pullupSummary = summarizeStrengthDay(
     selectedDate,
     "pullup",
     store.sets,
     store.durations,
   );
-  const runDelta = computeRunDelta(selectedDate, store.runningLogs);
+  const runSummary = summarizeRunDay(selectedDate, store.runningLogs);
 
-  const strengthDeltas = {
-    pushup: pushupDelta,
-    squat: squatDelta,
-    pullup: pullupDelta,
+  const strengthSummaries: Record<StrengthKey, typeof pushupSummary> = {
+    pushup: pushupSummary,
+    squat: squatSummary,
+    pullup: pullupSummary,
   };
 
-  function hasLoggedToday(key: ActivityKey): boolean {
-    if (key === "run") return runDelta.todayDistanceKm > 0;
-    return strengthDeltas[key].todayReps > 0;
-  }
+  const strengthDeltas = {
+    pushup: computeStrengthDelta(
+      selectedDate,
+      "pushup",
+      store.sets,
+      store.durations,
+    ),
+    squat: computeStrengthDelta(
+      selectedDate,
+      "squat",
+      store.sets,
+      store.durations,
+    ),
+    pullup: computeStrengthDelta(
+      selectedDate,
+      "pullup",
+      store.sets,
+      store.durations,
+    ),
+  };
+  const runDelta = computeRunDelta(selectedDate, store.runningLogs);
 
-  // Preview pace for run form
-  const previewKm = Number(runDistanceInput);
-  const previewSec =
-    Math.round(Number(runMinInput || "0") * 60) +
-    Math.round(Number(runSecInput || "0"));
-  const previewPace =
-    Number.isFinite(previewKm) &&
-    previewKm > 0 &&
-    Number.isFinite(previewSec) &&
-    previewSec > 0
-      ? calculatePaceSecPerKm(previewKm, previewSec)
-      : null;
+  const activeMovementCount =
+    (pushupSummary.totalReps > 0 ? 1 : 0) +
+    (squatSummary.totalReps > 0 ? 1 : 0) +
+    (pullupSummary.totalReps > 0 ? 1 : 0) +
+    (runSummary.totalDistanceKm > 0 ? 1 : 0);
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-55px-env(safe-area-inset-bottom))] min-h-[580px] max-w-md flex-col px-5 pt-2 pb-3">
-      {/* Compact Date Header + Sliding iOS Segmented Control */}
-      <header className="shrink-0 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            aria-label="이전 날짜"
-            onClick={() => handleSelectDate(addCalendarDays(selectedDate, -1))}
-            className="pressable flex h-10 w-10 items-center justify-center rounded-full text-lg text-muted hover:text-foreground active:bg-surface-muted"
-          >
-            ‹
-          </button>
+    <div className="mx-auto flex h-[calc(100dvh-55px-env(safe-area-inset-bottom))] min-h-[560px] max-w-md flex-col px-4 pt-2.5 pb-3">
+      {/* =====================================================================
+          LEVEL 1 (C): 2x2 SPATIAL BENTO HOME
+         ===================================================================== */}
+      {focusedActivity === null ? (
+        <div className="animate-stage-fade flex min-h-0 flex-1 flex-col gap-2.5">
+          {/* Minimal Date & Rest-Timer Header */}
+          <header className="shrink-0 space-y-2 px-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWeekDrawerOpen((prev) => !prev)}
+                    className="pressable flex items-center gap-1.5 text-left text-base font-semibold tracking-tight text-foreground"
+                  >
+                    <span>{formatKoreanDateHeader(selectedDate)}</span>
+                    <span
+                      aria-hidden="true"
+                      className={`text-[11px] text-muted transition-transform duration-200 ${
+                        weekDrawerOpen ? "rotate-180" : ""
+                      }`}
+                    >
+                      ▾
+                    </span>
+                  </button>
 
-          <button
-            type="button"
-            onClick={() => setWeekDrawerOpen((prev) => !prev)}
-            className="pressable flex min-h-[38px] items-center gap-1 rounded-full px-3 text-[13px] font-semibold tracking-tight text-foreground active:bg-surface-muted"
-          >
-            <span>{formatKoreanDateHeader(selectedDate)}</span>
-            <span
-              className={`text-[10px] text-muted transition-transform duration-200 ${
-                weekDrawerOpen ? "rotate-180" : ""
-              }`}
-              aria-hidden="true"
-            >
-              ▾
-            </span>
-          </button>
+                  {selectedDate !== todayIso && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectDate(todayIso)}
+                      className="pressable rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent"
+                    >
+                      오늘
+                    </button>
+                  )}
+                </div>
 
-          {selectedDate !== todayIso ? (
-            <button
-              type="button"
-              onClick={() => handleSelectDate(todayIso)}
-              className="pressable min-h-[38px] px-2 text-[13px] font-semibold text-accent"
-            >
-              오늘
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label="다음 날짜"
-              onClick={() => handleSelectDate(addCalendarDays(selectedDate, 1))}
-              className="pressable flex h-10 w-10 items-center justify-center rounded-full text-lg text-muted hover:text-foreground active:bg-surface-muted"
-            >
-              ›
-            </button>
-          )}
-        </div>
+                <p className="mt-0.5 text-xs text-muted">
+                  {activeMovementCount > 0
+                    ? `오늘 ${activeMovementCount}종목 기록됨 · 타일을 탭해 상세 보기`
+                    : "원하는 운동 타일을 탭해 시작해요"}
+                </p>
+              </div>
 
-        {weekDrawerOpen && (
-          <div className="animate-sheet-in space-y-2 border-t border-hairline pt-2.5 pb-1">
-            <div className="grid grid-cols-7 gap-1">
-              {weekStrip.map((day) => (
-                <button
-                  key={day.date}
-                  type="button"
-                  onClick={() => handleSelectDate(day.date)}
-                  className={`pressable flex min-h-[44px] flex-col items-center justify-center rounded-xl text-xs transition-colors ${
-                    day.isSelected
-                      ? "bg-accent font-semibold text-accent-foreground"
-                      : day.isToday
-                        ? "bg-surface-muted font-medium text-foreground"
-                        : "text-muted hover:text-foreground"
-                  }`}
-                >
-                  <span>{day.weekdayLabel}</span>
-                  <span
-                    className={`mt-1 h-1.5 w-1.5 rounded-full ${
-                      day.hasActivity
-                        ? day.isSelected
-                          ? "bg-accent-foreground"
-                          : "bg-accent"
-                        : "bg-transparent"
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between px-1 text-xs text-muted">
-              <span>지난 날짜도 바로 기록할 수 있어요</span>
-              <label className="relative cursor-pointer font-medium text-foreground underline underline-offset-4">
-                달력 선택
-                <input
-                  type="date"
-                  aria-label="기록 날짜 선택"
-                  value={selectedDate}
-                  onChange={(e) => {
-                    if (e.target.value) handleSelectDate(e.target.value);
-                  }}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                />
-              </label>
-            </div>
-          </div>
-        )}
-
-        {/* Sliding iOS-Style Segmented Control */}
-        <div
-          role="tablist"
-          aria-label="운동 종목 선택"
-          className="relative grid grid-cols-4 rounded-2xl bg-surface-muted/90 p-1"
-        >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/4)] rounded-[12px] bg-surface shadow-[var(--shadow-soft)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
-            style={{
-              transform: `translateX(${activeActivityIndex * 100}%)`,
-            }}
-          />
-          {ACTIVITY_KEYS.map((key) => {
-            const active = selectedActivity === key;
-            const hasActivity = hasLoggedToday(key);
-            return (
               <button
-                key={key}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                aria-label={ACTIVITY_META[key].label}
-                onClick={() => handleSelectActivity(key)}
-                className={`relative z-10 flex min-h-[38px] items-center justify-center gap-1 rounded-[12px] text-[13px] transition-colors duration-200 ${
-                  active
-                    ? "font-semibold text-foreground"
-                    : "font-medium text-muted hover:text-foreground"
+                onClick={() => setTimerSheetOpen((prev) => !prev)}
+                className={`pressable flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium ring-1 ring-border transition-colors ${
+                  autoRestEnabled || timerSheetOpen
+                    ? "bg-accent-soft text-accent"
+                    : "bg-surface text-muted"
                 }`}
               >
-                <span>{SHORT_ACTIVITY_LABELS[key]}</span>
-                {hasActivity && (
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full bg-accent transition-opacity ${
-                      active ? "opacity-100" : "opacity-45"
-                    }`}
-                  />
-                )}
+                <ClockIcon />
+                <span>휴식{autoRestEnabled ? " · 자동" : ""}</span>
               </button>
-            );
-          })}
-        </div>
-      </header>
+            </div>
 
-      {/* Main Stage + Bottom Thumb Dock */}
-      {selectedActivity !== "run" ? (
+            {weekDrawerOpen && (
+              <div className="animate-sheet-in space-y-2 rounded-2xl bg-surface p-2.5 ring-1 ring-border">
+                <div className="flex items-center justify-between px-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSelectDate(addCalendarDays(selectedDate, -7))
+                    }
+                    className="pressable px-2 py-1 text-xs font-medium text-muted hover:text-foreground"
+                  >
+                    ‹ 이전 주
+                  </button>
+                  <label className="relative cursor-pointer text-xs font-semibold text-accent">
+                    달력에서 날짜 선택
+                    <input
+                      type="date"
+                      aria-label="기록 날짜 선택"
+                      value={selectedDate}
+                      onChange={(e) => {
+                        if (e.target.value) handleSelectDate(e.target.value);
+                      }}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSelectDate(addCalendarDays(selectedDate, 7))
+                    }
+                    className="pressable px-2 py-1 text-xs font-medium text-muted hover:text-foreground"
+                  >
+                    다음 주 ›
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-7 gap-1">
+                  {weekStrip.map((day) => (
+                    <button
+                      key={day.date}
+                      type="button"
+                      onClick={() => handleSelectDate(day.date)}
+                      className={`pressable flex min-h-[44px] flex-col items-center justify-center rounded-xl text-xs transition-colors ${
+                        day.isSelected
+                          ? "bg-accent font-semibold text-accent-foreground"
+                          : day.isToday
+                            ? "bg-surface-muted font-medium text-foreground"
+                            : "text-muted hover:text-foreground"
+                      }`}
+                    >
+                      <span>{day.weekdayLabel}</span>
+                      <span className="mt-0.5 text-[10px] tabular-nums opacity-80">
+                        {Number(day.date.slice(8, 10))}
+                      </span>
+                      <span
+                        className={`mt-0.5 h-1 w-1 rounded-full ${
+                          day.hasActivity
+                            ? day.isSelected
+                              ? "bg-accent-foreground"
+                              : "bg-accent"
+                            : "bg-transparent"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </header>
+
+          {/* Edge-to-Edge 2x2 Spatial Bento Tiles */}
+          <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2.5">
+            {ACTIVITY_KEYS.map((key) => {
+              if (key !== "run") {
+                const meta = ACTIVITY_META[key];
+                const summary = strengthSummaries[key];
+                const delta = strengthDeltas[key];
+                const active = summary.totalReps > 0;
+                const quickReps = getAdaptiveLastStrengthReps(
+                  selectedDate,
+                  key,
+                  store.sets,
+                );
+                const prevReps = delta.previousReps ?? 0;
+                const scaleMax = Math.max(
+                  prevReps * 1.25,
+                  summary.totalReps * 1.05,
+                  1,
+                );
+                const fillPct =
+                  summary.totalReps > 0
+                    ? Math.min(
+                        100,
+                        Math.max(
+                          6,
+                          Math.round((summary.totalReps / scaleMax) * 100),
+                        ),
+                      )
+                    : 0;
+                const prevMarkerPct =
+                  prevReps > 0 ? Math.round((prevReps / scaleMax) * 100) : null;
+                const aheadOfPrev =
+                  active && delta.repsDelta !== null && delta.repsDelta > 0;
+
+                let subtitle = "첫 기록 시작하기";
+                if (active) {
+                  if (delta.repsDelta !== null) {
+                    if (delta.repsDelta > 0) {
+                      subtitle = `직전보다 +${delta.repsDelta}개`;
+                    } else if (delta.repsDelta === 0) {
+                      subtitle = `직전(${prevReps}개)과 동일`;
+                    } else {
+                      subtitle = `직전 ${prevReps}개 (${delta.repsDelta}개)`;
+                    }
+                  } else {
+                    subtitle = summary.isTotalOnly
+                      ? "총합 기록"
+                      : `${summary.setCount}세트`;
+                  }
+                } else if (delta.previousDate && delta.previousReps !== null) {
+                  subtitle = `직전 ${formatShortMonthDay(delta.previousDate)} · ${delta.previousReps}개`;
+                }
+
+                return (
+                  <div
+                    key={key}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setFocused(key)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setFocused(key);
+                      }
+                    }}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: "var(--tile-active-bg)",
+                            color: "var(--tile-active-fg)",
+                          }
+                        : undefined
+                    }
+                    className={`pressable relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[28px] p-4 ring-1 transition-colors ${
+                      active
+                        ? "ring-transparent"
+                        : "bg-surface text-foreground ring-border"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        style={
+                          active
+                            ? { color: "var(--tile-active-muted)" }
+                            : undefined
+                        }
+                        className={`text-xs font-semibold ${
+                          active ? "" : "text-muted"
+                        }`}
+                      >
+                        {meta.label}
+                      </span>
+
+                      <button
+                        type="button"
+                        aria-label={`${meta.label} ${quickReps}개 바로 추가`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          commitStrengthSet(key, quickReps);
+                        }}
+                        style={
+                          active
+                            ? {
+                                backgroundColor: "var(--tile-active-track)",
+                                color: "var(--tile-active-fg)",
+                              }
+                            : undefined
+                        }
+                        className={`pressable h-7 rounded-full px-2.5 text-xs font-semibold tabular-nums ${
+                          active ? "" : "bg-surface-muted text-foreground"
+                        }`}
+                      >
+                        +{quickReps}
+                      </button>
+                    </div>
+
+                    <div className="my-auto pt-1">
+                      <div
+                        key={summary.totalReps}
+                        className="animate-count-pop flex items-baseline gap-1"
+                      >
+                        <span
+                          className={`text-[44px] leading-none font-semibold tracking-[-0.045em] tabular-nums ${
+                            active ? "" : "text-foreground/20"
+                          }`}
+                        >
+                          {summary.totalReps}
+                        </span>
+                        <span
+                          style={
+                            active
+                              ? { color: "var(--tile-active-muted)" }
+                              : undefined
+                          }
+                          className={`text-xs font-medium ${
+                            active ? "" : "text-muted"
+                          }`}
+                        >
+                          개
+                        </span>
+                      </div>
+
+                      <p
+                        style={
+                          active && !aheadOfPrev
+                            ? { color: "var(--tile-active-muted)" }
+                            : undefined
+                        }
+                        className={`mt-1.5 truncate text-xs tabular-nums ${
+                          aheadOfPrev
+                            ? "font-semibold text-[#4ec492]"
+                            : active
+                              ? ""
+                              : "text-muted"
+                        }`}
+                      >
+                        {subtitle}
+                        {summary.durationSec > 0
+                          ? ` · ${formatDurationCompact(summary.durationSec)}`
+                          : ""}
+                      </p>
+                    </div>
+
+                    {/* Mini Threshold Progress Track vs Previous Active Day */}
+                    <div
+                      style={
+                        active
+                          ? { backgroundColor: "var(--tile-active-track)" }
+                          : undefined
+                      }
+                      className={`relative h-1.5 overflow-hidden rounded-full ${
+                        active ? "" : "bg-surface-muted"
+                      }`}
+                    >
+                      {prevMarkerPct !== null && (
+                        <div
+                          style={{ left: `${prevMarkerPct}%` }}
+                          className="pointer-events-none absolute top-0 bottom-0 z-10 w-[1.5px] bg-current opacity-40"
+                        />
+                      )}
+                      <div
+                        style={{ width: `${fillPct}%` }}
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          aheadOfPrev
+                            ? "bg-[#4ec492]"
+                            : active
+                              ? "bg-current"
+                              : "bg-transparent"
+                        }`}
+                      />
+                    </div>
+                  </div>
+                );
+              }
+
+              // Running Tile
+              const active = runSummary.totalDistanceKm > 0;
+              const prevKm = runDelta.previousDistanceKm ?? 0;
+              const scaleMax = Math.max(
+                prevKm * 1.25,
+                runSummary.totalDistanceKm * 1.05,
+                1,
+              );
+              const fillPct =
+                runSummary.totalDistanceKm > 0
+                  ? Math.min(
+                      100,
+                      Math.max(
+                        6,
+                        Math.round(
+                          (runSummary.totalDistanceKm / scaleMax) * 100,
+                        ),
+                      ),
+                    )
+                  : 0;
+              const prevMarkerPct =
+                prevKm > 0 ? Math.round((prevKm / scaleMax) * 100) : null;
+              const aheadOfPrev =
+                active &&
+                runDelta.distanceDeltaKm !== null &&
+                runDelta.distanceDeltaKm > 0;
+
+              let runSubtitle = "첫 러닝 기록하기";
+              if (active) {
+                if (runDelta.distanceDeltaKm !== null) {
+                  if (runDelta.distanceDeltaKm > 0) {
+                    runSubtitle = `직전보다 +${runDelta.distanceDeltaKm}km`;
+                  } else if (runDelta.distanceDeltaKm === 0) {
+                    runSubtitle = `직전(${prevKm}km)과 동일`;
+                  } else {
+                    runSubtitle = `직전 ${prevKm}km (${runDelta.distanceDeltaKm}km)`;
+                  }
+                } else if (runSummary.avgPaceSecKm !== null) {
+                  runSubtitle = formatPace(runSummary.avgPaceSecKm);
+                } else {
+                  runSubtitle = `${runSummary.runCount}회 기록`;
+                }
+              } else if (
+                runDelta.previousDate &&
+                runDelta.previousDistanceKm !== null
+              ) {
+                runSubtitle = `직전 ${formatShortMonthDay(runDelta.previousDate)} · ${runDelta.previousDistanceKm}km`;
+              }
+
+              return (
+                <div
+                  key="run"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setFocused("run")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setFocused("run");
+                    }
+                  }}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: "var(--tile-active-bg)",
+                          color: "var(--tile-active-fg)",
+                        }
+                      : undefined
+                  }
+                  className={`pressable relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[28px] p-4 ring-1 transition-colors ${
+                    active
+                      ? "ring-transparent"
+                      : "bg-surface text-foreground ring-border"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      style={
+                        active
+                          ? { color: "var(--tile-active-muted)" }
+                          : undefined
+                      }
+                      className={`text-xs font-semibold ${
+                        active ? "" : "text-muted"
+                      }`}
+                    >
+                      달리기
+                    </span>
+
+                    <button
+                      type="button"
+                      aria-label="달리기 바로 입력"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFocusState({
+                          baseQueryKey: queryKey,
+                          focused: "run",
+                        });
+                        openRunKeypad();
+                      }}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: "var(--tile-active-track)",
+                              color: "var(--tile-active-fg)",
+                            }
+                          : undefined
+                      }
+                      className={`pressable h-7 rounded-full px-2.5 text-xs font-semibold ${
+                        active ? "" : "bg-surface-muted text-foreground"
+                      }`}
+                    >
+                      + 기록
+                    </button>
+                  </div>
+
+                  <div className="my-auto pt-1">
+                    <div
+                      key={runSummary.totalDistanceKm}
+                      className="animate-count-pop flex items-baseline gap-1"
+                    >
+                      <span
+                        className={`text-[44px] leading-none font-semibold tracking-[-0.045em] tabular-nums ${
+                          active ? "" : "text-foreground/20"
+                        }`}
+                      >
+                        {runSummary.totalDistanceKm}
+                      </span>
+                      <span
+                        style={
+                          active
+                            ? { color: "var(--tile-active-muted)" }
+                            : undefined
+                        }
+                        className={`text-xs font-medium ${
+                          active ? "" : "text-muted"
+                        }`}
+                      >
+                        km
+                      </span>
+                    </div>
+
+                    <p
+                      style={
+                        active && !aheadOfPrev
+                          ? { color: "var(--tile-active-muted)" }
+                          : undefined
+                      }
+                      className={`mt-1.5 truncate text-xs tabular-nums ${
+                        aheadOfPrev
+                          ? "font-semibold text-[#4ec492]"
+                          : active
+                            ? ""
+                            : "text-muted"
+                      }`}
+                    >
+                      {runSubtitle}
+                    </p>
+                  </div>
+
+                  <div
+                    style={
+                      active
+                        ? { backgroundColor: "var(--tile-active-track)" }
+                        : undefined
+                    }
+                    className={`relative h-1.5 overflow-hidden rounded-full ${
+                      active ? "" : "bg-surface-muted"
+                    }`}
+                  >
+                    {prevMarkerPct !== null && (
+                      <div
+                        style={{ left: `${prevMarkerPct}%` }}
+                        className="pointer-events-none absolute top-0 bottom-0 z-10 w-[1.5px] bg-current opacity-40"
+                      />
+                    )}
+                    <div
+                      style={{ width: `${fillPct}%` }}
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        aheadOfPrev
+                          ? "bg-[#4ec492]"
+                          : active
+                            ? "bg-current"
+                            : "bg-transparent"
+                      }`}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Home Rest Timer Quick Sheet */}
+          {timerSheetOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-end bg-black/35 backdrop-blur-[2px]"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setTimerSheetOpen(false);
+              }}
+            >
+              <section className="animate-sheet-in mx-auto w-full max-w-md space-y-3.5 rounded-t-[30px] bg-surface px-5 pt-4 pb-[calc(20px+env(safe-area-inset-bottom))] ring-1 ring-border">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold">휴식 타이머</span>
+                  <button
+                    type="button"
+                    onClick={() => setTimerSheetOpen(false)}
+                    className="px-2 py-1 text-xs text-muted"
+                  >
+                    닫기
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-muted">
+                    세트 기록 직후 자동으로 카운트다운
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleAutoRest}
+                    className={`pressable min-h-[32px] rounded-full px-3 text-xs font-semibold transition-colors ${
+                      autoRestEnabled
+                        ? "bg-accent text-accent-foreground"
+                        : "bg-surface-muted text-muted"
+                    }`}
+                  >
+                    자동 시작 {autoRestEnabled ? "켜짐" : "꺼짐"}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {[60, 90, 120].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => startRestCountdown(sec, "휴식")}
+                      className="pressable min-h-[42px] rounded-2xl bg-surface-muted/80 text-xs font-semibold tabular-nums text-foreground"
+                    >
+                      {formatDuration(sec)}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+        </div>
+      ) : focusedActivity !== "run" ? (
+        /* =====================================================================
+           LEVEL 2 (A): FULL-SCREEN STRENGTH FOCUS POSTER
+           ===================================================================== */
         (() => {
-          const exercise = selectedActivity;
+          const exercise = focusedActivity;
           const meta = ACTIVITY_META[exercise];
-          const contextKey = `${selectedDate}:${exercise}`;
-          const daySummary = summarizeStrengthDay(
+          const daySummary = strengthSummaries[exercise];
+          const delta = strengthDeltas[exercise];
+          const adaptiveLast = getAdaptiveLastStrengthReps(
             selectedDate,
             exercise,
             store.sets,
-            store.durations,
           );
-          const delta = strengthDeltas[exercise];
-          const isWatchActive =
-            stopwatch !== null &&
-            stopwatch.date === selectedDate &&
-            stopwatch.exercise === exercise;
-          const effectiveDurationSec =
-            daySummary.durationSec + (isWatchActive ? stopwatch.bonusSec : 0);
-
-          const activeMode: StrengthInputMode =
-            modeOverride?.contextKey === contextKey
-              ? modeOverride.mode
-              : daySummary.isTotalOnly
-                ? "total"
-                : "set";
-
-          const setDraftNum = Math.max(
-            0,
-            Math.min(5000, Math.round(Number(setDraftInput) || 0)),
+          const recentValues = getRecentStrengthSetValues(
+            exercise,
+            store.sets,
+            3,
           );
 
-          const totalDraftStr =
-            totalDraftState?.contextKey === contextKey
-              ? totalDraftState.value
-              : daySummary.totalReps > 0
-                ? String(daySummary.totalReps)
-                : "";
-          const totalDraftNum = Math.max(
-            0,
-            Math.min(5000, Math.round(Number(totalDraftStr) || 0)),
-          );
-          const totalCanSave =
-            totalDraftNum !== daySummary.totalReps || !daySummary.isTotalOnly;
+          const isSetWatchHere =
+            setWatch !== null &&
+            setWatch.date === selectedDate &&
+            setWatch.exercise === exercise;
+          const setWatchSec = isSetWatchHere ? setWatch.elapsedSec : 0;
+          const setWatchRunningHere = isSetWatchHere && setWatch.running;
 
-          const lastNormalSet = [...daySummary.sets]
-            .reverse()
-            .find((s) => s.entryKind !== "total");
-
-          // Build chronological running cumulative sums, then reverse so newest lap is at TOP
           const lapsWithCum = daySummary.sets.reduce<
             Array<{
               set: (typeof daySummary.sets)[number];
               cumulative: number;
             }>
           >((acc, s) => {
-            const prevCum = acc.length > 0 ? acc[acc.length - 1].cumulative : 0;
+            const prevCum =
+              acc.length > 0 ? acc[acc.length - 1]!.cumulative : 0;
             acc.push({ set: s, cumulative: prevCum + s.reps });
             return acc;
           }, []);
           const lapsNewestFirst = [...lapsWithCum].reverse();
+          const hasLaps = lapsNewestFirst.length > 0;
 
           const normalSets = daySummary.sets.filter(
             (s) => s.entryKind !== "total",
@@ -714,53 +1149,104 @@ export function TodayView() {
           let deltaPositive = false;
           if (delta.repsDelta !== null && delta.previousDate) {
             if (delta.repsDelta > 0) {
-              deltaLine = `직전보다 +${delta.repsDelta}개`;
+              deltaLine = `직전(${delta.previousReps}개)보다 +${delta.repsDelta}개`;
               deltaPositive = true;
             } else if (delta.repsDelta < 0) {
-              deltaLine = `직전보다 ${delta.repsDelta}개 · 이전 ${delta.previousReps}개`;
+              deltaLine = `직전 ${delta.previousReps}개 (${delta.repsDelta}개)`;
             } else {
-              deltaLine = `직전과 동일 · ${delta.previousReps}개`;
+              deltaLine = `직전(${delta.previousReps}개)과 동일`;
             }
           } else if (delta.previousDate && delta.previousReps !== null) {
             deltaLine = `직전 ${formatShortMonthDay(delta.previousDate)} · ${delta.previousReps}개`;
           }
 
-          const hasLaps = lapsNewestFirst.length > 0;
+          const prevReps = delta.previousReps ?? 0;
+          const strataMax = Math.max(
+            prevReps * 1.25,
+            daySummary.totalReps * 1.05,
+            1,
+          );
+          const prevMarkerPct =
+            prevReps > 0 ? Math.round((prevReps / strataMax) * 100) : null;
+
+          const keypadNum = Math.max(
+            0,
+            Math.min(5000, Math.round(Number(keypadInput) || 0)),
+          );
 
           return (
             <div
-              key={`${selectedDate}-${exercise}`}
-              className="animate-stage-fade flex min-h-0 flex-1 flex-col"
+              key={`focus-${selectedDate}-${exercise}`}
+              className="animate-zoom-stage flex min-h-0 flex-1 flex-col px-1"
             >
-              {/* Center Stage: Monumental Hero + Scrollable Stopwatch Lap List */}
+              {/* Top Focus Bar */}
+              <header className="flex shrink-0 items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setFocused(null)}
+                  className="pressable flex min-h-[38px] items-center gap-1 pr-3 text-xs font-semibold text-foreground"
+                >
+                  <span aria-hidden="true">←</span>
+                  <span>오늘</span>
+                </button>
+
+                <div className="text-center">
+                  <h1 className="text-xs font-semibold text-foreground">
+                    {meta.label}
+                  </h1>
+                  {selectedDate !== todayIso && (
+                    <p className="text-[11px] text-muted">
+                      {formatShortMonthDay(selectedDate)}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  aria-label="휴식 타이머 및 총 시간 설정"
+                  onClick={() => openManualDurationSheet(daySummary.durationSec)}
+                  className="pressable flex min-h-[38px] items-center gap-1 pl-3 text-xs text-muted hover:text-foreground"
+                >
+                  <ClockIcon />
+                </button>
+              </header>
+
+              {/* Center Poster Stage + Set-Linked Stopwatch */}
               <div className="flex min-h-0 flex-1 flex-col">
                 <section
-                  className={`flex flex-col items-center justify-center text-center transition-all duration-300 ${
-                    hasLaps ? "shrink-0 py-5 sm:py-6" : "flex-1 py-4"
+                  className={`flex flex-col items-center justify-center text-center ${
+                    hasLaps ? "shrink-0 py-5" : "flex-1 py-4"
                   }`}
                 >
-                  <h1 className="sr-only">{meta.label}</h1>
-
-                  {/* Monumental Apple-style Numeral */}
-                  <div
-                    key={`${daySummary.totalReps}`}
-                    className="animate-count-pop flex items-baseline justify-center gap-1"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openStrengthKeypad(
+                        exercise,
+                        daySummary.isTotalOnly ? "total" : "set",
+                      )
+                    }
+                    className="pressable"
                   >
-                    <span
-                      className={`text-[72px] leading-[0.95] font-semibold tracking-[-0.04em] tabular-nums transition-colors sm:text-[80px] ${
-                        daySummary.totalReps > 0
-                          ? "text-foreground"
-                          : "text-foreground/22"
-                      }`}
+                    <div
+                      key={daySummary.totalReps}
+                      className="animate-count-pop flex items-baseline justify-center gap-1.5"
                     >
-                      {daySummary.totalReps}
-                    </span>
-                    <span className="text-[20px] font-medium text-muted/70">
-                      개
-                    </span>
-                  </div>
+                      <span
+                        className={`text-[84px] leading-[0.92] font-semibold tracking-[-0.05em] tabular-nums sm:text-[92px] ${
+                          daySummary.totalReps > 0
+                            ? "text-foreground"
+                            : "text-foreground/20"
+                        }`}
+                      >
+                        {daySummary.totalReps}
+                      </span>
+                      <span className="text-xl font-medium text-muted/75">
+                        개
+                      </span>
+                    </div>
+                  </button>
 
-                  {/* Single Clean Typographic Delta Line */}
                   <p
                     className={`mt-2.5 text-[13px] tracking-[-0.01em] tabular-nums ${
                       deltaPositive || delta.isNewDailyBest
@@ -768,33 +1254,99 @@ export function TodayView() {
                         : "font-medium text-muted"
                     }`}
                   >
-                    {deltaPositive && delta.isNewDailyBest
+                    {delta.isNewDailyBest && daySummary.totalReps > 0
                       ? `${deltaLine} · 최고 기록`
-                      : delta.isNewDailyBest && daySummary.totalReps > 0
-                        ? `${deltaLine} · 최고 기록`
-                        : deltaLine}
+                      : deltaLine}
                   </p>
 
-                  {/* Single Live Stopwatch Indicator (only when actively running) */}
-                  {isWatchActive && (
+                  {daySummary.durationSec > 0 && (
                     <button
                       type="button"
-                      onClick={() => toggleStrengthStopwatch(exercise)}
-                      className="pressable mt-2.5 inline-flex min-h-[30px] items-center gap-1.5 text-xs font-semibold text-warning-fg"
+                      onClick={() =>
+                        openManualDurationSheet(daySummary.durationSec)
+                      }
+                      className="mt-1 text-xs tabular-nums text-muted hover:text-foreground"
                     >
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
-                      <span className="font-mono tabular-nums">
-                        {formatDuration(effectiveDurationSec)}
-                      </span>
-                      <span className="font-medium opacity-75">일시정지</span>
-                      {wakeLocked && (
-                        <span className="sr-only">화면 유지 중</span>
-                      )}
+                      {daySummary.timedSetCount > 0 &&
+                      daySummary.manualDurationSec <= daySummary.timedSetsSec
+                        ? `시간 측정 합계 ${formatDurationCompact(daySummary.durationSec)} (${daySummary.timedSetCount}세트)`
+                        : `총 소요 시간 ${formatDurationCompact(daySummary.durationSec)}`}
                     </button>
                   )}
+
+                  {/* Segmented Set Strata Bar against Previous Day Marker */}
+                  {(hasLaps || prevMarkerPct !== null) && (
+                    <div className="mt-3.5 w-full max-w-[250px]">
+                      <div className="relative flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-surface-muted p-0.5">
+                        {prevMarkerPct !== null && (
+                          <div
+                            style={{ left: `${prevMarkerPct}%` }}
+                            className="pointer-events-none absolute top-0 bottom-0 z-10 border-l-2 border-dashed border-foreground/40"
+                          />
+                        )}
+                        {daySummary.sets.map((s) => {
+                          const wPct = Math.max(
+                            5,
+                            Math.round((s.reps / strataMax) * 100),
+                          );
+                          return (
+                            <div
+                              key={s.id}
+                              style={{ width: `${wPct}%` }}
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                deltaPositive ? "bg-accent" : "bg-foreground"
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Set-Linked Stopwatch Trigger / Live Pill */}
+                  <div className="mt-3.5">
+                    {!isSetWatchHere ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleSetStopwatch(exercise)}
+                        className="pressable inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-surface px-3.5 text-xs font-medium text-muted ring-1 ring-border hover:text-foreground"
+                      >
+                        <ClockIcon />
+                        <span>이번 세트 시간 재기</span>
+                      </button>
+                    ) : (
+                      <div className="animate-sheet-in inline-flex min-h-[36px] items-center gap-2 rounded-full bg-surface px-3.5 ring-1 ring-border">
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            setWatchRunningHere
+                              ? "animate-pulse bg-accent"
+                              : "bg-muted"
+                          }`}
+                        />
+                        <span className="font-mono text-sm font-semibold tabular-nums">
+                          {formatDuration(setWatchSec)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleSetStopwatch(exercise)}
+                          className="pressable text-xs font-semibold text-accent"
+                        >
+                          {setWatchRunningHere ? "일시정지" : "이어 재기"}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="세트 스톱워치 취소"
+                          onClick={cancelSetStopwatch}
+                          className="pressable pl-1 text-xs text-muted hover:text-foreground"
+                        >
+                          취소
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </section>
 
-                {/* Apple Stopwatch-Style Scrollable Lap List (Newest at TOP) */}
+                {/* Stopwatch Lap List (Newest Set at TOP, with Clock Time & Per-Set Elapsed Time) */}
                 {hasLaps && (
                   <section
                     aria-label="세트 기록 목록"
@@ -830,11 +1382,7 @@ export function TodayView() {
                                   setEditingSetRepsInput(String(s.reps));
                                 }
                               }}
-                              className={`flex min-h-[44px] w-full items-center gap-2 px-0.5 text-left transition-colors ${
-                                isEditing
-                                  ? "text-foreground"
-                                  : "active:bg-surface-muted/40"
-                              }`}
+                              className="flex min-h-[44px] w-full items-center gap-2 px-0.5 text-left transition-colors active:bg-surface-muted/40"
                             >
                               <div className="flex shrink-0 items-baseline gap-2.5">
                                 <span
@@ -844,7 +1392,7 @@ export function TodayView() {
                                       : isTotalRow
                                         ? "text-muted"
                                         : idx === 0
-                                          ? "text-foreground/90"
+                                          ? "text-foreground"
                                           : "text-foreground/65"
                                   }`}
                                 >
@@ -857,7 +1405,12 @@ export function TodayView() {
                                 )}
                               </div>
 
-                              <div className="ml-auto flex shrink-0 items-baseline gap-3 tabular-nums">
+                              <div className="ml-auto flex shrink-0 items-baseline gap-2.5 tabular-nums">
+                                {s.elapsedSec && s.elapsedSec > 0 ? (
+                                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
+                                    {formatDurationCompact(s.elapsedSec)}
+                                  </span>
+                                ) : null}
                                 {lapsNewestFirst.length > 1 && (
                                   <span className="text-[11px] text-muted/60">
                                     누적 {cumulative}
@@ -942,6 +1495,24 @@ export function TodayView() {
                                 </div>
 
                                 <div className="flex items-center gap-2">
+                                  {s.elapsedSec && s.elapsedSec > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        hapticTap(8);
+                                        updateStrengthSetReps(
+                                          selectedDate,
+                                          exercise,
+                                          s.id,
+                                          s.reps,
+                                          null,
+                                        );
+                                      }}
+                                      className="pressable h-9 px-2 text-xs text-muted hover:text-foreground"
+                                    >
+                                      시간 지움
+                                    </button>
+                                  ) : null}
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -975,67 +1546,270 @@ export function TodayView() {
                 )}
               </div>
 
-              {/* Bottom Thumb Dock */}
-              <div className="shrink-0 space-y-2 pt-2">
-                {/* Collapsible Stopwatch / Rest Timer Drawer */}
-                {openTool === "stopwatch" && (
-                  <section className="animate-sheet-in space-y-3 rounded-[22px] bg-surface p-3.5 ring-1 ring-border">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-[11px] font-medium text-muted">
-                          운동 스톱워치
-                        </p>
-                        <p className="text-2xl font-semibold tracking-tight tabular-nums">
-                          {formatDuration(effectiveDurationSec)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
+              {/* Single Minimal Split Action Bar (Zero Permanent Preset Grid!) */}
+              <div className="flex shrink-0 items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => commitStrengthSet(exercise, adaptiveLast)}
+                  className="pressable h-12 flex-1 rounded-full bg-accent px-5 text-sm font-semibold tabular-nums text-accent-foreground shadow-[var(--shadow-soft)]"
+                >
+                  {setWatchSec > 0
+                    ? `+${adaptiveLast}개 · ${formatDuration(setWatchSec)} 기록`
+                    : `+${adaptiveLast}개 바로 기록`}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    openStrengthKeypad(
+                      exercise,
+                      daySummary.isTotalOnly ? "total" : "set",
+                    )
+                  }
+                  className="pressable h-12 shrink-0 rounded-full bg-surface px-5 text-sm font-semibold text-foreground ring-1 ring-border"
+                >
+                  직접 입력
+                </button>
+              </div>
+
+              {/* Toss-Style Pure 3x4 Numeric Keypad Sheet */}
+              {keypadOpen && (
+                <div
+                  className="fixed inset-0 z-50 flex items-end bg-black/35 backdrop-blur-[2px]"
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) setKeypadOpen(false);
+                  }}
+                >
+                  <section className="animate-sheet-in mx-auto w-full max-w-md space-y-3 rounded-t-[30px] bg-surface px-5 pt-4 pb-[calc(18px+env(safe-area-inset-bottom))] ring-1 ring-border">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold">
+                          {meta.label}
+                        </span>
                         <button
                           type="button"
-                          onClick={() => toggleStrengthStopwatch(exercise)}
-                          className={`pressable min-h-[38px] rounded-full px-4 text-xs font-semibold ${
-                            isWatchActive
-                              ? "bg-warning-bg text-warning-fg"
-                              : "bg-accent text-accent-foreground"
+                          onClick={() => {
+                            hapticTap(6);
+                            const next: StrengthKeypadMode =
+                              keypadMode === "set" ? "total" : "set";
+                            setKeypadMode(next);
+                            setKeypadInput(
+                              next === "total" && daySummary.totalReps > 0
+                                ? String(daySummary.totalReps)
+                                : "",
+                            );
+                          }}
+                          className="pressable rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-muted"
+                        >
+                          {keypadMode === "set"
+                            ? "1세트 추가 ⇄"
+                            : "오늘 총합 저장 ⇄"}
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setKeypadOpen(false)}
+                        className="px-2 py-1 text-xs text-muted"
+                      >
+                        닫기
+                      </button>
+                    </div>
+
+                    <div className="py-1 text-center">
+                      <div className="inline-flex items-baseline gap-1">
+                        <span
+                          className={`text-5xl font-semibold tracking-tight tabular-nums ${
+                            keypadNum > 0
+                              ? "text-foreground"
+                              : "text-foreground/20"
                           }`}
                         >
-                          {isWatchActive
-                            ? "일시정지"
-                            : effectiveDurationSec > 0
-                              ? "이어 재기"
-                              : "시작"}
+                          {keypadInput || "0"}
+                        </span>
+                        <span className="text-base text-muted">개</span>
+                      </div>
+                      {keypadMode === "set" && setWatchSec > 0 && (
+                        <p className="mt-1 text-xs font-semibold tabular-nums text-accent">
+                          측정 시간 {formatDuration(setWatchSec)}도 이 세트에
+                          함께 저장돼요
+                        </p>
+                      )}
+                      {keypadMode === "total" &&
+                        daySummary.sets.length > 0 &&
+                        !daySummary.isTotalOnly && (
+                          <p className="mt-1 text-xs text-muted">
+                            저장하면 오늘 세트 내역을 총합 하나로 정리해요
+                          </p>
+                        )}
+                    </div>
+
+                    {/* Personal Adaptive Recent Chips */}
+                    {keypadMode === "set" && (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <span className="mr-1 text-xs text-muted">내 최근</span>
+                        {recentValues.map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => commitStrengthSet(exercise, val)}
+                            className="pressable rounded-full bg-surface-muted/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-foreground"
+                          >
+                            {val}개 바로
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Pure 3x4 Keypad */}
+                    <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                      {[
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "6",
+                        "7",
+                        "8",
+                        "9",
+                        "00",
+                        "0",
+                        "⌫",
+                      ].map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => handleTapKeypadKey(k, false)}
+                          className="pressable h-12 rounded-2xl text-lg font-medium tabular-nums text-foreground active:bg-surface-muted"
+                        >
+                          {k}
                         </button>
-                        {effectiveDurationSec > 0 && (
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={
+                        keypadMode === "set"
+                          ? keypadNum <= 0
+                          : keypadNum === daySummary.totalReps &&
+                            daySummary.isTotalOnly
+                      }
+                      onClick={() => {
+                        if (keypadMode === "set") {
+                          commitStrengthSet(exercise, keypadNum);
+                        } else {
+                          commitStrengthTotal(exercise, keypadNum);
+                        }
+                      }}
+                      className="pressable h-12 w-full rounded-2xl bg-accent text-sm font-semibold tabular-nums text-accent-foreground disabled:bg-surface-muted disabled:text-muted"
+                    >
+                      {keypadMode === "total"
+                        ? "오늘 총합으로 저장"
+                        : setWatchSec > 0 && keypadNum > 0
+                          ? `${keypadNum}개 · ${formatDuration(setWatchSec)} 기록하기`
+                          : "기록하기"}
+                    </button>
+                  </section>
+                </div>
+              )}
+
+              {/* Optional Rest Timer & Manual Daily Total Duration Sheet */}
+              {timerSheetOpen && (
+                <div
+                  className="fixed inset-0 z-50 flex items-end bg-black/35 backdrop-blur-[2px]"
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) setTimerSheetOpen(false);
+                  }}
+                >
+                  <section className="animate-sheet-in mx-auto w-full max-w-md space-y-4 rounded-t-[30px] bg-surface px-5 pt-4 pb-[calc(20px+env(safe-area-inset-bottom))] ring-1 ring-border">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">
+                        휴식 타이머 · 총 소요 시간
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTimerSheetOpen(false)}
+                        className="px-2 py-1 text-xs text-muted"
+                      >
+                        닫기
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-muted">
+                          휴식 카운트다운
+                        </span>
+                        <button
+                          type="button"
+                          onClick={toggleAutoRest}
+                          className={`pressable min-h-[30px] rounded-full px-3 text-xs font-semibold ${
+                            autoRestEnabled
+                              ? "bg-accent text-accent-foreground"
+                              : "bg-surface-muted text-muted"
+                          }`}
+                        >
+                          세트 후 자동 {autoRestEnabled ? "켜짐" : "꺼짐"}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        {[60, 90, 120].map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() =>
+                              startRestCountdown(sec, `${meta.label} 휴식`)
+                            }
+                            className="pressable min-h-[40px] rounded-xl bg-surface-muted/80 text-xs font-semibold tabular-nums"
+                          >
+                            {formatDuration(sec)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 border-t border-hairline pt-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-muted">
+                          하루 총 운동 시간 직접 입력
+                        </span>
+                        {daySummary.manualDurationSec > 0 && (
                           <button
                             type="button"
                             onClick={() => {
-                              hapticTap(8);
-                              flushStopwatchIfRunning();
                               saveExerciseDuration(selectedDate, exercise, 0);
                               setDurationMinInput("");
                               setDurationSecInput("");
                             }}
-                            className="pressable min-h-[38px] px-2.5 text-xs font-medium text-muted"
+                            className="text-xs text-muted underline underline-offset-4"
                           >
-                            지움
+                            수동 시간 지움
                           </button>
                         )}
                       </div>
-                    </div>
 
-                    <div className="space-y-2 border-t border-hairline pt-2.5">
                       <div className="grid grid-cols-4 gap-1.5">
                         {QUICK_DURATION_MINUTES.map((m) => (
                           <button
                             key={m}
                             type="button"
-                            onClick={() => addQuickMinutes(exercise, m)}
-                            className="pressable min-h-[36px] rounded-xl bg-surface-muted/75 text-xs font-semibold tabular-nums text-foreground"
+                            onClick={() =>
+                              addQuickManualMinutes(
+                                exercise,
+                                daySummary.durationSec,
+                                m,
+                              )
+                            }
+                            className="pressable min-h-[36px] rounded-xl bg-surface-muted/80 text-xs font-semibold tabular-nums"
                           >
                             +{m}분
                           </button>
                         ))}
                       </div>
+
                       <div className="flex items-center gap-1.5">
                         <input
                           type="number"
@@ -1069,292 +1843,29 @@ export function TodayView() {
                       </div>
                     </div>
                   </section>
-                )}
-
-                {openTool === "rest" && (
-                  <section className="animate-sheet-in space-y-2.5 rounded-[22px] bg-surface p-3.5 ring-1 ring-border">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold">휴식 타이머</span>
-                      <button
-                        type="button"
-                        onClick={toggleAutoRest}
-                        className={`pressable min-h-[30px] rounded-full px-3 text-xs font-medium transition-colors ${
-                          autoRestEnabled
-                            ? "bg-accent text-accent-foreground"
-                            : "bg-surface-muted/80 text-muted"
-                        }`}
-                      >
-                        세트 후 자동 {autoRestEnabled ? "켜짐" : "꺼짐"}
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[60, 90, 120].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          onClick={() =>
-                            startRestCountdown(sec, `${meta.label} 휴식`)
-                          }
-                          className="pressable min-h-[40px] rounded-xl bg-surface-muted/75 text-xs font-semibold tabular-nums text-foreground"
-                        >
-                          {formatDuration(sec)}
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {activeMode === "total" &&
-                  daySummary.sets.length > 0 &&
-                  !daySummary.isTotalOnly && (
-                    <p className="text-center text-[11px] text-muted">
-                      저장하면 오늘 세트 내역을 총합으로 정리해요
-                    </p>
-                  )}
-
-                {/* Unified Sculptural Composer Dock */}
-                <div className="space-y-2 rounded-[24px] bg-surface p-2.5 ring-1 ring-border">
-                  {activeMode === "set" ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const repsToCommit =
-                          setDraftNum > 0
-                            ? setDraftNum
-                            : (lastNormalSet?.reps ?? 0);
-                        if (repsToCommit > 0) {
-                          commitSetReps(exercise, repsToCommit);
-                        }
-                      }}
-                      className="flex items-center gap-1.5"
-                    >
-                      <button
-                        type="button"
-                        aria-label="1개 줄이기"
-                        disabled={setDraftNum <= 0}
-                        onClick={() => adjustSetDraft(-1)}
-                        className="pressable flex h-11 w-10 shrink-0 items-center justify-center rounded-[14px] bg-surface-muted/75 text-base font-medium text-foreground disabled:opacity-30"
-                      >
-                        −
-                      </button>
-
-                      <div className="flex h-11 flex-1 items-center gap-1 px-1.5">
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min={0}
-                          max={5000}
-                          placeholder={
-                            lastNormalSet ? String(lastNormalSet.reps) : "0"
-                          }
-                          aria-label="이번 세트 개수"
-                          value={setDraftInput}
-                          onChange={(e) => setSetDraftInput(e.target.value)}
-                          className="w-full bg-transparent text-center text-[22px] font-semibold tabular-nums placeholder:text-muted/35 focus:outline-none"
-                        />
-                        {setDraftNum > 0 && (
-                          <button
-                            type="button"
-                            aria-label="입력 지우기"
-                            onClick={() => setSetDraftInput("")}
-                            className="pressable flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm text-muted/75 hover:text-foreground"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={setDraftNum <= 0 && !lastNormalSet}
-                        className="pressable h-11 min-w-[96px] shrink-0 rounded-[16px] bg-accent px-4 text-[14px] font-semibold tracking-tight tabular-nums text-accent-foreground disabled:bg-surface-muted disabled:text-muted"
-                      >
-                        {setDraftNum > 0
-                          ? `+${setDraftNum} 기록`
-                          : lastNormalSet
-                            ? `+${lastNormalSet.reps} 기록`
-                            : "기록"}
-                      </button>
-                    </form>
-                  ) : (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        hapticTap(14);
-                        checkpointStopwatchFor(selectedDate, exercise);
-                        setStrengthDailyTotal(
-                          selectedDate,
-                          exercise,
-                          totalDraftNum,
-                        );
-                        setTotalDraftState(null);
-                        setEditingSetId(null);
-                      }}
-                      className="flex items-center gap-1.5"
-                    >
-                      <button
-                        type="button"
-                        aria-label="1개 줄이기"
-                        disabled={totalDraftNum <= 0}
-                        onClick={() =>
-                          adjustTotalDraft(contextKey, totalDraftNum, -1)
-                        }
-                        className="pressable flex h-11 w-10 shrink-0 items-center justify-center rounded-[14px] bg-surface-muted/75 text-base font-medium text-foreground disabled:opacity-30"
-                      >
-                        −
-                      </button>
-
-                      <div className="flex h-11 flex-1 items-center gap-1 px-1.5">
-                        <span className="shrink-0 text-[11px] font-medium text-muted">
-                          총합
-                        </span>
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min={0}
-                          max={5000}
-                          placeholder="0"
-                          aria-label="그날 총 개수"
-                          value={totalDraftStr}
-                          onChange={(e) =>
-                            setTotalDraftState({
-                              contextKey,
-                              value: e.target.value,
-                            })
-                          }
-                          className="w-full bg-transparent text-center text-[22px] font-semibold tabular-nums placeholder:text-muted/35 focus:outline-none"
-                        />
-                        {totalDraftNum > 0 && (
-                          <button
-                            type="button"
-                            aria-label="입력 지우기"
-                            onClick={() =>
-                              setTotalDraftState({ contextKey, value: "" })
-                            }
-                            className="pressable flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm text-muted/75 hover:text-foreground"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={!totalCanSave}
-                        className="pressable h-11 min-w-[88px] shrink-0 rounded-[16px] bg-accent px-4 text-[14px] font-semibold tracking-tight text-accent-foreground disabled:bg-surface-muted disabled:text-muted"
-                      >
-                        저장
-                      </button>
-                    </form>
-                  )}
-
-                  {/* Flat Tonal Quick-Add Keys (Zero Box Clutter) */}
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {meta.quickIncrements.map((inc) => (
-                      <button
-                        key={inc}
-                        type="button"
-                        onClick={() => {
-                          if (activeMode === "set") {
-                            adjustSetDraft(inc);
-                          } else {
-                            adjustTotalDraft(contextKey, totalDraftNum, inc);
-                          }
-                        }}
-                        className="pressable min-h-[44px] rounded-[14px] bg-surface-muted/75 text-[15px] font-semibold tabular-nums text-foreground"
-                      >
-                        +{inc}
-                      </button>
-                    ))}
-                  </div>
                 </div>
-
-                {/* Quiet Borderless 3-Action Utility Strip */}
-                <div className="flex items-center justify-between px-1.5">
-                  <div className="flex items-center gap-4">
-                    <button
-                      type="button"
-                      onClick={() => openStopwatchDrawer(effectiveDurationSec)}
-                      className={`pressable min-h-[34px] text-xs transition-colors ${
-                        isWatchActive
-                          ? "font-semibold text-warning-fg"
-                          : openTool === "stopwatch" || effectiveDurationSec > 0
-                            ? "font-semibold text-accent"
-                            : "font-medium text-muted hover:text-foreground"
-                      }`}
-                    >
-                      {!isWatchActive && effectiveDurationSec > 0
-                        ? `스톱워치 · ${formatDurationCompact(effectiveDurationSec)}`
-                        : "스톱워치"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hapticTap(6);
-                        setOpenTool((prev) =>
-                          prev === "rest" ? null : "rest",
-                        );
-                      }}
-                      className={`pressable min-h-[34px] text-xs transition-colors ${
-                        openTool === "rest" || autoRestEnabled
-                          ? "font-semibold text-accent"
-                          : "font-medium text-muted hover:text-foreground"
-                      }`}
-                    >
-                      휴식{autoRestEnabled ? " · 자동" : ""}
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      hapticTap(6);
-                      const nextMode: StrengthInputMode =
-                        activeMode === "set" ? "total" : "set";
-                      setModeOverride({ contextKey, mode: nextMode });
-                      setEditingSetId(null);
-                      if (nextMode === "total") {
-                        setTotalDraftState({
-                          contextKey,
-                          value:
-                            daySummary.totalReps > 0
-                              ? String(daySummary.totalReps)
-                              : "",
-                        });
-                      } else {
-                        setSetDraftInput("");
-                      }
-                    }}
-                    className={`pressable min-h-[34px] shrink-0 text-xs transition-colors ${
-                      activeMode === "total"
-                        ? "font-semibold text-accent"
-                        : "font-medium text-muted hover:text-foreground"
-                    }`}
-                  >
-                    {activeMode === "set" ? "총합 입력" : "세트 입력"}
-                  </button>
-                </div>
-              </div>
+              )}
             </div>
           );
         })()
       ) : (
-        /* Running Focus Canvas + Lap-Style Run List */
+        /* =====================================================================
+           LEVEL 2 (A): FULL-SCREEN RUNNING FOCUS POSTER
+           ===================================================================== */
         (() => {
-          const runDay = summarizeRunDay(selectedDate, store.runningLogs);
-          const hasRuns = runDay.runs.length > 0;
+          const hasRuns = runSummary.runs.length > 0;
+          const recentDistances = getRecentRunDistancesKm(store.runningLogs, 3);
 
           let runDeltaLine = "첫 기록";
           let runPositive = false;
           if (runDelta.distanceDeltaKm !== null && runDelta.previousDate) {
             if (runDelta.distanceDeltaKm > 0) {
-              runDeltaLine = `직전보다 +${runDelta.distanceDeltaKm}km`;
+              runDeltaLine = `직전(${runDelta.previousDistanceKm}km)보다 +${runDelta.distanceDeltaKm}km`;
               runPositive = true;
             } else if (runDelta.distanceDeltaKm < 0) {
-              runDeltaLine = `직전보다 ${runDelta.distanceDeltaKm}km · 이전 ${runDelta.previousDistanceKm}km`;
+              runDeltaLine = `직전 ${runDelta.previousDistanceKm}km (${runDelta.distanceDeltaKm}km)`;
             } else {
-              runDeltaLine = `직전과 동일 · ${runDelta.previousDistanceKm}km`;
+              runDeltaLine = `직전(${runDelta.previousDistanceKm}km)과 동일`;
             }
           } else if (
             runDelta.previousDate &&
@@ -1363,36 +1874,89 @@ export function TodayView() {
             runDeltaLine = `직전 ${formatShortMonthDay(runDelta.previousDate)} · ${runDelta.previousDistanceKm}km`;
           }
 
+          const prevKm = runDelta.previousDistanceKm ?? 0;
+          const strataMax = Math.max(
+            prevKm * 1.25,
+            runSummary.totalDistanceKm * 1.05,
+            1,
+          );
+          const prevMarkerPct =
+            prevKm > 0 ? Math.round((prevKm / strataMax) * 100) : null;
+
+          const previewKm = Number(keypadInput);
+          const previewSec =
+            runMinInput.trim() !== "" || runSecInput.trim() !== ""
+              ? Math.max(
+                  0,
+                  Math.round(
+                    Number(runMinInput || "0") * 60 +
+                      Number(runSecInput || "0"),
+                  ),
+                )
+              : 0;
+          const previewPace =
+            Number.isFinite(previewKm) && previewKm > 0 && previewSec > 0
+              ? calculatePaceSecPerKm(previewKm, previewSec)
+              : null;
+
           return (
             <div
-              key={`${selectedDate}-run`}
-              className="animate-stage-fade flex min-h-0 flex-1 flex-col"
+              key={`focus-${selectedDate}-run`}
+              className="animate-zoom-stage flex min-h-0 flex-1 flex-col px-1"
             >
+              <header className="flex shrink-0 items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setFocused(null)}
+                  className="pressable flex min-h-[38px] items-center gap-1 pr-3 text-xs font-semibold text-foreground"
+                >
+                  <span aria-hidden="true">←</span>
+                  <span>오늘</span>
+                </button>
+
+                <div className="text-center">
+                  <h1 className="text-xs font-semibold text-foreground">
+                    달리기
+                  </h1>
+                  {selectedDate !== todayIso && (
+                    <p className="text-[11px] text-muted">
+                      {formatShortMonthDay(selectedDate)}
+                    </p>
+                  )}
+                </div>
+
+                <span className="w-10" aria-hidden="true" />
+              </header>
+
               <div className="flex min-h-0 flex-1 flex-col">
                 <section
-                  className={`flex flex-col items-center justify-center text-center transition-all duration-300 ${
-                    hasRuns ? "shrink-0 py-5 sm:py-6" : "flex-1 py-4"
+                  className={`flex flex-col items-center justify-center text-center ${
+                    hasRuns ? "shrink-0 py-5" : "flex-1 py-4"
                   }`}
                 >
-                  <h1 className="sr-only">달리기</h1>
-
-                  <div
-                    key={`${runDay.totalDistanceKm}`}
-                    className="animate-count-pop flex items-baseline justify-center gap-1"
+                  <button
+                    type="button"
+                    onClick={() => openRunKeypad()}
+                    className="pressable"
                   >
-                    <span
-                      className={`text-[72px] leading-[0.95] font-semibold tracking-[-0.04em] tabular-nums transition-colors sm:text-[80px] ${
-                        runDay.totalDistanceKm > 0
-                          ? "text-foreground"
-                          : "text-foreground/22"
-                      }`}
+                    <div
+                      key={runSummary.totalDistanceKm}
+                      className="animate-count-pop flex items-baseline justify-center gap-1.5"
                     >
-                      {runDay.totalDistanceKm}
-                    </span>
-                    <span className="text-[20px] font-medium text-muted/70">
-                      km
-                    </span>
-                  </div>
+                      <span
+                        className={`text-[84px] leading-[0.92] font-semibold tracking-[-0.05em] tabular-nums sm:text-[92px] ${
+                          runSummary.totalDistanceKm > 0
+                            ? "text-foreground"
+                            : "text-foreground/20"
+                        }`}
+                      >
+                        {runSummary.totalDistanceKm}
+                      </span>
+                      <span className="text-xl font-medium text-muted/75">
+                        km
+                      </span>
+                    </div>
+                  </button>
 
                   <p
                     className={`mt-2.5 text-[13px] tracking-[-0.01em] tabular-nums ${
@@ -1401,7 +1965,8 @@ export function TodayView() {
                         : "font-medium text-muted"
                     }`}
                   >
-                    {runDelta.isNewDistanceBest && runDay.totalDistanceKm > 0
+                    {runDelta.isNewDistanceBest &&
+                    runSummary.totalDistanceKm > 0
                       ? `${runDeltaLine} · 최장 거리`
                       : runDeltaLine}
                     {runDelta.paceDeltaSecKm !== null
@@ -1409,36 +1974,109 @@ export function TodayView() {
                       : ""}
                   </p>
 
-                  {runDay.totalDurationSec > 0 &&
-                    runDay.avgPaceSecKm !== null && (
-                      <p className="mt-1.5 text-xs tabular-nums text-muted">
-                        {formatDuration(runDay.totalDurationSec)} · 평균{" "}
-                        {formatPace(runDay.avgPaceSecKm)}
+                  {runSummary.totalDurationSec > 0 &&
+                    runSummary.avgPaceSecKm !== null && (
+                      <p className="mt-1 text-xs tabular-nums text-muted">
+                        {formatDuration(runSummary.totalDurationSec)} · 평균{" "}
+                        {formatPace(runSummary.avgPaceSecKm)}
                       </p>
                     )}
+
+                  {(hasRuns || prevMarkerPct !== null) && (
+                    <div className="mt-3.5 w-full max-w-[250px]">
+                      <div className="relative flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-surface-muted p-0.5">
+                        {prevMarkerPct !== null && (
+                          <div
+                            style={{ left: `${prevMarkerPct}%` }}
+                            className="pointer-events-none absolute top-0 bottom-0 z-10 border-l-2 border-dashed border-foreground/40"
+                          />
+                        )}
+                        {[...runSummary.runs].reverse().map((r) => {
+                          const wPct = Math.max(
+                            6,
+                            Math.round((r.distanceKm / strataMax) * 100),
+                          );
+                          return (
+                            <div
+                              key={r.id}
+                              style={{ width: `${wPct}%` }}
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                runPositive ? "bg-accent" : "bg-foreground"
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Optional Live Run Stopwatch right on the poster */}
+                  <div className="mt-3.5">
+                    {!runWatchRunning && runWatchSec === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hapticTap(10);
+                          setRunWatchRunning(true);
+                        }}
+                        className="pressable inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-surface px-3.5 text-xs font-medium text-muted ring-1 ring-border hover:text-foreground"
+                      >
+                        <ClockIcon />
+                        <span>러닝 스톱워치 시작</span>
+                      </button>
+                    ) : (
+                      <div className="animate-sheet-in inline-flex min-h-[36px] items-center gap-2 rounded-full bg-surface px-3.5 ring-1 ring-border">
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            runWatchRunning
+                              ? "animate-pulse bg-accent"
+                              : "bg-muted"
+                          }`}
+                        />
+                        <span className="font-mono text-sm font-semibold tabular-nums">
+                          {formatDuration(runWatchSec)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            hapticTap(8);
+                            setRunWatchRunning((r) => !r);
+                          }}
+                          className="pressable text-xs font-semibold text-accent"
+                        >
+                          {runWatchRunning ? "일시정지" : "이어 재기"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRunWatchRunning(false);
+                            setRunWatchSec(0);
+                          }}
+                          className="pressable pl-1 text-xs text-muted"
+                        >
+                          취소
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </section>
 
-                {/* Scrollable Run Lap List (Newest at TOP) */}
+                {/* Run Lap List */}
                 {hasRuns && (
                   <section
                     aria-label="달리기 기록 목록"
                     className="lap-fade-mask no-scrollbar min-h-0 flex-1 overflow-y-auto border-t border-hairline pb-4"
                   >
                     <ul className="divide-y divide-hairline">
-                      {runDay.runs.map((run, idx) => {
-                        const active = editingRunId === run.id;
-                        const runNumber = runDay.runs.length - idx;
+                      {runSummary.runs.map((run, idx) => {
+                        const runNumber = runSummary.runs.length - idx;
                         const clockTime = formatClockTime(run.createdAt);
                         return (
                           <li key={run.id} className="animate-lap-in">
                             <button
                               type="button"
-                              onClick={() => startEditRun(run)}
-                              className={`flex min-h-[44px] w-full items-center gap-2 px-0.5 text-left transition-colors ${
-                                active
-                                  ? "text-accent"
-                                  : "active:bg-surface-muted/40"
-                              }`}
+                              onClick={() => openRunKeypad(run)}
+                              className="flex min-h-[44px] w-full items-center gap-2 px-0.5 text-left transition-colors active:bg-surface-muted/40"
                             >
                               <div className="flex min-w-0 items-baseline gap-2.5">
                                 <span className="w-[50px] shrink-0 text-[13px] font-medium tabular-nums">
@@ -1481,243 +2119,180 @@ export function TodayView() {
                 )}
               </div>
 
-              {/* Bottom Running Thumb Dock */}
-              <div className="shrink-0 space-y-2 pt-2">
-                {openTool === "runTime" && (
-                  <section className="animate-sheet-in space-y-3 rounded-[22px] bg-surface p-3.5 ring-1 ring-border">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-[11px] font-medium text-muted">
-                          러닝 스톱워치
-                        </p>
-                        <p className="text-2xl font-semibold tracking-tight tabular-nums">
-                          {formatDuration(runWatchSec)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {!runWatchRunning ? (
+              {/* Single Minimal Bottom Action Pill */}
+              <div className="shrink-0 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    openRunKeypad();
+                    if (runWatchSec > 0) {
+                      handleApplyRunStopwatch();
+                    }
+                  }}
+                  className="pressable h-12 w-full rounded-full bg-accent text-sm font-semibold text-accent-foreground shadow-[var(--shadow-soft)]"
+                >
+                  {runWatchSec > 0
+                    ? `+ 거리 입력하고 ${formatDuration(runWatchSec)} 기록`
+                    : "+ 달리기 기록하기"}
+                </button>
+              </div>
+
+              {/* Running Toss-Style Decimal Keypad Sheet */}
+              {keypadOpen && (
+                <div
+                  className="fixed inset-0 z-50 flex items-end bg-black/35 backdrop-blur-[2px]"
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) setKeypadOpen(false);
+                  }}
+                >
+                  <section className="animate-sheet-in mx-auto w-full max-w-md space-y-2.5 rounded-t-[30px] bg-surface px-5 pt-4 pb-[calc(18px+env(safe-area-inset-bottom))] ring-1 ring-border">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">
+                        {editingRunId ? "달리기 수정" : "달리기 기록"}
+                      </span>
+                      <div className="flex items-center gap-3">
+                        {editingRunId && (
                           <button
                             type="button"
                             onClick={() => {
                               hapticTap(10);
-                              setRunWatchRunning(true);
+                              deleteRunningLogEntry(editingRunId);
+                              setEditingRunId(null);
+                              setKeypadOpen(false);
                             }}
-                            className="pressable min-h-[38px] rounded-full bg-accent px-4 text-xs font-semibold text-accent-foreground"
+                            className="text-xs font-semibold text-warning-fg"
                           >
-                            {runWatchSec > 0 ? "이어 재기" : "시작"}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              hapticTap(10);
-                              setRunWatchRunning(false);
-                            }}
-                            className="pressable min-h-[38px] rounded-full bg-warning-bg px-4 text-xs font-semibold text-warning-fg"
-                          >
-                            일시정지
+                            삭제
                           </button>
                         )}
-                        {runWatchSec > 0 && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={handleApplyRunStopwatch}
-                              className="pressable min-h-[38px] rounded-full bg-surface-muted/80 px-3 text-xs font-medium text-foreground"
-                            >
-                              적용
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRunWatchRunning(false);
-                                setRunWatchSec(0);
-                              }}
-                              className="min-h-[38px] px-2 text-xs text-muted"
-                            >
-                              지움
-                            </button>
-                          </>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setKeypadOpen(false)}
+                          className="px-1 py-1 text-xs text-muted"
+                        >
+                          닫기
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 border-t border-hairline pt-2.5">
+                    <div className="py-0.5 text-center">
+                      <div className="inline-flex items-baseline gap-1">
+                        <span
+                          className={`text-5xl font-semibold tracking-tight tabular-nums ${
+                            Number(keypadInput) > 0
+                              ? "text-foreground"
+                              : "text-foreground/20"
+                          }`}
+                        >
+                          {keypadInput || "0.0"}
+                        </span>
+                        <span className="text-base text-muted">km</span>
+                      </div>
+                    </div>
+
+                    {/* Optional Time & Memo Row */}
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-surface-muted/80 px-2.5 text-xs">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={600}
+                          placeholder="분"
+                          value={runMinInput}
+                          onChange={(e) => setRunMinInput(e.target.value)}
+                          className="w-10 bg-transparent text-center font-semibold tabular-nums focus:outline-none"
+                        />
+                        <span className="text-muted">:</span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={59}
+                          placeholder="초"
+                          value={runSecInput}
+                          onChange={(e) => setRunSecInput(e.target.value)}
+                          className="w-10 bg-transparent text-center font-semibold tabular-nums focus:outline-none"
+                        />
+                      </div>
+
                       <input
-                        type="number"
-                        inputMode="numeric"
-                        min="0"
-                        max="600"
-                        placeholder="분"
-                        value={runMinInput}
-                        onChange={(e) => setRunMinInput(e.target.value)}
-                        className="h-10 flex-1 rounded-xl bg-background text-center text-xs font-medium tabular-nums ring-1 ring-border focus:ring-accent focus:outline-none"
+                        type="text"
+                        maxLength={120}
+                        placeholder="메모 (선택)"
+                        value={runNotesInput}
+                        onChange={(e) => setRunNotesInput(e.target.value)}
+                        className="h-9 min-w-0 flex-1 rounded-xl bg-surface-muted/80 px-3 text-xs focus:outline-none"
                       />
-                      <span className="text-sm text-muted">:</span>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min="0"
-                        max="59"
-                        placeholder="초"
-                        value={runSecInput}
-                        onChange={(e) => setRunSecInput(e.target.value)}
-                        className="h-10 flex-1 rounded-xl bg-background text-center text-xs font-medium tabular-nums ring-1 ring-border focus:ring-accent focus:outline-none"
-                      />
+
                       {previewPace !== null && (
                         <span className="shrink-0 text-xs font-semibold tabular-nums text-accent">
                           {formatPace(previewPace)}
                         </span>
                       )}
                     </div>
-                  </section>
-                )}
 
-                {openTool === "runMemo" && (
-                  <section className="animate-sheet-in">
-                    <input
-                      type="text"
-                      maxLength={120}
-                      placeholder="한 줄 메모 (선택)"
-                      value={runNotesInput}
-                      onChange={(e) => setRunNotesInput(e.target.value)}
-                      className="h-11 w-full rounded-2xl bg-surface px-4 text-xs ring-1 ring-border focus:ring-accent focus:outline-none"
-                    />
-                  </section>
-                )}
+                    {runFormError && (
+                      <p className="text-center text-xs text-warning-fg">
+                        {runFormError}
+                      </p>
+                    )}
 
-                <form onSubmit={handleSubmitRun} className="space-y-2">
-                  {runFormError && (
-                    <p className="text-center text-xs text-warning-fg">
-                      {runFormError}
-                    </p>
-                  )}
-
-                  {/* Unified Running Composer Dock */}
-                  <div className="space-y-2 rounded-[24px] bg-surface p-2.5 ring-1 ring-border">
-                    <div className="flex items-center gap-1.5">
-                      <div className="flex h-11 flex-1 items-center gap-1.5 px-2.5">
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          step="0.01"
-                          min="0.1"
-                          max="100"
-                          placeholder="0.0"
-                          aria-label="달리기 거리 (km)"
-                          value={runDistanceInput}
-                          onChange={(e) => setRunDistanceInput(e.target.value)}
-                          className="w-full bg-transparent text-center text-[22px] font-semibold tabular-nums placeholder:text-muted/35 focus:outline-none"
-                        />
-                        <span className="shrink-0 text-xs font-medium text-muted">
-                          km
-                        </span>
+                    {/* Personal Adaptive Recent Distances */}
+                    {!editingRunId && (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <span className="mr-1 text-xs text-muted">내 최근</span>
+                        {recentDistances.map((km) => (
+                          <button
+                            key={km}
+                            type="button"
+                            onClick={() => setKeypadInput(String(km))}
+                            className="pressable rounded-full bg-surface-muted/85 px-3 py-1 text-xs font-semibold tabular-nums text-foreground"
+                          >
+                            {km}km
+                          </button>
+                        ))}
                       </div>
+                    )}
 
-                      <button
-                        type="submit"
-                        disabled={!Number.isFinite(previewKm) || previewKm <= 0}
-                        className="pressable h-11 min-w-[88px] shrink-0 rounded-[16px] bg-accent px-4 text-[14px] font-semibold tracking-tight text-accent-foreground disabled:bg-surface-muted disabled:text-muted"
-                      >
-                        {editingRunId ? "수정" : "기록"}
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {ACTIVITY_META.run.quickDistancesKm.map((km) => (
+                    {/* Pure 3x4 Decimal Pad */}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        "1",
+                        "2",
+                        "3",
+                        "4",
+                        "5",
+                        "6",
+                        "7",
+                        "8",
+                        "9",
+                        ".",
+                        "0",
+                        "⌫",
+                      ].map((k) => (
                         <button
-                          key={km}
+                          key={k}
                           type="button"
-                          onClick={() => {
-                            hapticTap(6);
-                            setRunDistanceInput(String(km));
-                          }}
-                          className={`pressable min-h-[44px] rounded-[14px] text-[14px] font-semibold tabular-nums transition-colors ${
-                            Number(runDistanceInput) === km
-                              ? "bg-accent-soft text-accent"
-                              : "bg-surface-muted/75 text-foreground"
-                          }`}
+                          onClick={() => handleTapKeypadKey(k, true)}
+                          className="pressable h-11 rounded-2xl text-lg font-medium tabular-nums text-foreground active:bg-surface-muted"
                         >
-                          {km}km
+                          {k}
                         </button>
                       ))}
                     </div>
-                  </div>
 
-                  {/* Quiet Borderless Utility Strip */}
-                  <div className="flex items-center justify-between px-1.5">
-                    <div className="flex items-center gap-4">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          hapticTap(6);
-                          setOpenTool((prev) =>
-                            prev === "runTime" ? null : "runTime",
-                          );
-                        }}
-                        className={`pressable min-h-[34px] text-xs transition-colors ${
-                          runWatchRunning
-                            ? "font-semibold text-warning-fg"
-                            : openTool === "runTime" || previewSec > 0
-                              ? "font-semibold text-accent"
-                              : "font-medium text-muted hover:text-foreground"
-                        }`}
-                      >
-                        {runWatchRunning
-                          ? `스톱워치 · ${formatDuration(runWatchSec)}`
-                          : previewSec > 0
-                            ? `시간 · ${formatDuration(previewSec)}`
-                            : "시간 · 스톱워치"}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          hapticTap(6);
-                          setOpenTool((prev) =>
-                            prev === "runMemo" ? null : "runMemo",
-                          );
-                        }}
-                        className={`pressable min-h-[34px] text-xs transition-colors ${
-                          openTool === "runMemo" ||
-                          runNotesInput.trim().length > 0
-                            ? "font-semibold text-accent"
-                            : "font-medium text-muted hover:text-foreground"
-                        }`}
-                      >
-                        메모
-                      </button>
-                    </div>
-
-                    {editingRunId && (
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            hapticTap(10);
-                            deleteRunningLogEntry(editingRunId);
-                            resetRunForm();
-                            setOpenTool(null);
-                          }}
-                          className="pressable min-h-[34px] text-xs font-semibold text-warning-fg"
-                        >
-                          삭제
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            resetRunForm();
-                            setOpenTool(null);
-                          }}
-                          className="min-h-[34px] text-xs font-medium text-muted"
-                        >
-                          취소
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </form>
-              </div>
+                    <button
+                      type="button"
+                      disabled={!Number.isFinite(previewKm) || previewKm <= 0}
+                      onClick={() => handleCommitRun()}
+                      className="pressable h-12 w-full rounded-2xl bg-accent text-sm font-semibold text-accent-foreground disabled:bg-surface-muted disabled:text-muted"
+                    >
+                      {editingRunId ? "수정 저장" : "기록하기"}
+                    </button>
+                  </section>
+                </div>
+              )}
             </div>
           );
         })()

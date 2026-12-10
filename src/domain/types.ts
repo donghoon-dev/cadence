@@ -127,6 +127,7 @@ export const workoutSetSchema = z.object({
   setNo: z.number().int().min(1).max(500),
   reps: z.number().int().min(1).max(5000),
   entryKind: workoutEntryKindSchema.default("set"),
+  elapsedSec: z.number().int().min(1).max(32767).nullable().optional(),
   createdAt: z.string().nullable().optional(),
 });
 
